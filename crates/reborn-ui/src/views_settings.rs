@@ -50,6 +50,9 @@ pub fn screen(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interacti
         Screen::SettingsLibrary if !ui.share.address.is_empty() => {
             share_code(c, ui, &page, focus, interactive)
         }
+        Screen::HomeLab if m.navigation.filter == pages::HOMELAB_SETUP => {
+            homelab_setup_code(c, m, &page, focus, interactive)
+        }
         Screen::Customize if m.navigation.filter == crate::fast_scrolling::FAST_SCROLLING => {
             crate::fast_scrolling::draw(c, ui, m, &page, focus, interactive)
         }
@@ -121,6 +124,69 @@ fn share_code(c: &mut Canvas, ui: &Ui, page: &Page, focus: usize, interactive: b
         code,
         208.,
         "Copy music over Wi-Fi",
+        &text,
+        page,
+        interactive && focus == 0,
+    );
+}
+
+/// Home Lab Setup: QR code on the left, transport security, short URL & 6-char code on the right.
+fn homelab_setup_code(c: &mut Canvas, m: &AppModel, page: &Page, focus: usize, interactive: bool) {
+    let Some(session) = m
+        .platform
+        .homelab
+        .setup
+        .as_ref()
+        .filter(|s| !s.url.is_empty())
+    else {
+        let msg = m
+            .platform
+            .homelab
+            .setup
+            .as_ref()
+            .map_or("Starting setup server…", |s| s.message.as_str());
+        let text = [
+            (msg, Face::R13, color::MUTED),
+            ("Connect Wi-Fi or Tailscale first.", Face::R13, color::MUTED),
+        ];
+        code_page(
+            c,
+            None,
+            208.,
+            "Home Lab Setup",
+            &text,
+            page,
+            interactive && focus == 0,
+        );
+        return;
+    };
+    let short = session.short_url.trim_start_matches("http://");
+    let transport = if session.encrypted {
+        ("Tailscale · Encrypted", color::SUCCESS)
+    } else {
+        ("Local Wi-Fi (unencrypted)", color::WARNING)
+    };
+    let status_line = match session.state.as_str() {
+        "listening" => "Waiting for save…",
+        "saved" => "Saved! Closing…",
+        "locked_out" => "Locked out (5 bad tries)",
+        "timeout" => "Timed out",
+        _ => session.message.as_str(),
+    };
+    let text = [
+        ("Scan with your phone, or open", Face::R13, color::MUTED),
+        (short, Face::S17, color::TEXT),
+        (transport.0, Face::R13, transport.1),
+        ("Pairing code:", Face::R13, color::MUTED),
+        (session.code.as_str(), Face::S25, color::ACCENT),
+        (status_line, Face::R13, color::MUTED),
+    ];
+    let code = crate::qr::encode(session.url.as_bytes());
+    code_page(
+        c,
+        code,
+        208.,
+        "Home Lab Setup",
         &text,
         page,
         interactive && focus == 0,

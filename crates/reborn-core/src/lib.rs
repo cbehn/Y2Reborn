@@ -810,6 +810,20 @@ pub enum PlatformTask {
     /// Set the system clock to this instant (unix seconds), the owner's own
     /// date and time (#53); network time replaces it when Wi-Fi connects.
     SetClock(i64),
+    /// Fetch Y2Allen Home Lab status (`true` = live HTTP probe).
+    HomeLabRefresh(bool),
+    /// Toggle Travel / Offline Mode on or off.
+    HomeLabTravelMode(bool),
+    /// List `/data/cron/root` jobs.
+    HomeLabCronList,
+    /// Toggle a `/data/cron/root` job by 1-based line number.
+    HomeLabCronToggle(usize),
+    /// Run a `/data/cron/root` job now by 1-based line number.
+    HomeLabCronRun(usize),
+    /// Start the short-lived Home Lab Setup HTTP server.
+    HomeLabSetupStart,
+    /// Stop the Home Lab Setup HTTP server.
+    HomeLabSetupStop,
 }
 
 impl PlatformTask {
@@ -841,6 +855,8 @@ pub struct PlatformState {
     pub download: Option<platform::DownloadLive>,
     /// Live progress of a report the owner is sending or saving.
     pub report: Option<platform::ReportLive>,
+    /// Y2Allen Home Lab status, cron jobs, and setup QR session state.
+    pub homelab: platform::HomeLabState,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

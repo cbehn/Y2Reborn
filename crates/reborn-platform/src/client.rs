@@ -55,6 +55,8 @@ pub enum Reply {
     Sleep(Result<SleepState, String>),
     /// An error report task and the state after it.
     Reports(PlatformTask, Result<ReportState, String>),
+    /// A Y2Allen Home Lab IPC result.
+    HomeLab(PlatformTask, Result<crate::homelab::HomeLabReply, String>),
 }
 
 pub struct Client {
@@ -310,6 +312,10 @@ fn execute(task: PlatformTask) -> Reply {
                     .map_err(|e| clock_error(&e)),
             )
         }
+        HomeLabRefresh(_) | HomeLabTravelMode(_) | HomeLabCronList | HomeLabCronToggle(_)
+        | HomeLabCronRun(_) | HomeLabSetupStart | HomeLabSetupStop => {
+            return Reply::HomeLab(task, execute_homelab(task))
+        }
     };
     Reply::Operation(
         task,
@@ -317,6 +323,56 @@ fn execute(task: PlatformTask) -> Reply {
             .map(|v| operation(&v))
             .map_err(|e| friendly_error(&e)),
     )
+}
+
+fn execute_homelab(task: PlatformTask) -> Result<crate::homelab::HomeLabReply, String> {
+    use crate::homelab::{self, HomeLabReply};
+    use PlatformTask::*;
+    match task {
+        HomeLabRefresh(probe) => {
+            let args: &[&str] = if probe {
+                &["homelab", "status", "--probe"]
+            } else {
+                &["homelab", "status"]
+            };
+            call(args, 20)
+                .and_then(homelab::parse_status)
+                .map(|s| HomeLabReply::Status(Box::new(s)))
+        }
+        HomeLabTravelMode(on) => {
+            let arg = if on { "on" } else { "off" };
+            call(&["homelab", "travel", arg], 15)
+                .and_then(homelab::parse_travel)
+                .map(HomeLabReply::TravelMode)
+        }
+        HomeLabCronList => call(&["homelab", "cron", "list"], 10)
+            .and_then(homelab::parse_cron_list)
+            .map(HomeLabReply::CronJobs),
+        HomeLabCronToggle(line) => {
+            let line_s = line.to_string();
+            call(&["homelab", "cron", "toggle", &line_s], 10)
+                .and_then(homelab::parse_cron_toggle)
+                .map(HomeLabReply::CronToggled)
+        }
+        HomeLabCronRun(line) => {
+            let line_s = line.to_string();
+            call(&["homelab", "cron", "run", &line_s], 35)
+                .and_then(homelab::parse_cron_run)
+                .map(|(line, ok, exit_code, duration_ms)| HomeLabReply::CronRan {
+                    line,
+                    ok,
+                    exit_code,
+                    duration_ms,
+                })
+        }
+        HomeLabSetupStart => call(&["homelab", "setup", "start", "homelab"], 10)
+            .and_then(homelab::parse_setup)
+            .map(HomeLabReply::Setup),
+        HomeLabSetupStop => call(&["homelab", "setup", "stop"], 10)
+            .and_then(homelab::parse_setup)
+            .map(HomeLabReply::Setup),
+        _ => Err("not_a_homelab_task".into()),
+    }
 }
 
 /// Run an error report task, then read the state it left.

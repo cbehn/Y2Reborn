@@ -1961,13 +1961,14 @@ fn settings_has_eight_places_and_each_setting_has_one_home() {
             "Buttons & Wheel",
             "Library",
             "Battery",
-            "System"
+            "System",
+            "Home Lab"
         ]
     );
     m.navigation.focus = 7;
     let text = visible_text(&ui, &m);
     assert!(
-        text.contains("Bluetooth") && text.contains("System"),
+        text.contains("Bluetooth") && text.contains("System") && text.contains("Home Lab"),
         "all on one screen: {text}"
     );
     assert!(

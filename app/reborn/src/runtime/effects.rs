@@ -380,6 +380,7 @@ impl Runtime {
             }
             Effect::SetTimeZone(zone) => {
                 // A zone chosen by hand ends Automatic (Beta 7.1).
+                reborn_platform::homelab::write_system_timezone(&zone);
                 self.model.settings.time_zone = zone;
                 self.model.settings.time_zone_auto = Some(false);
                 self.checkpoint();

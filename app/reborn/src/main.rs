@@ -724,6 +724,7 @@ fn platform_backed(screen: Screen) -> bool {
             | Screen::Diagnostics
             | Screen::DiagnosticSection
             | Screen::ErrorReports
+            | Screen::HomeLab
     )
 }
 

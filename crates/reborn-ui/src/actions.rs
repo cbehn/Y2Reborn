@@ -779,6 +779,9 @@ impl Ui {
             m.navigation.focus = crate::customize::picker_focus(self, m, key);
             return Effect::None;
         }
+        if let Some(effect) = self.select_homelab_row(m, key) {
+            return effect;
+        }
         if let Some(screen) = route(key) {
             Self::go(m, screen, "");
             if screen == Screen::Balance {
@@ -861,5 +864,37 @@ impl Ui {
             _ => {}
         }
         Effect::None
+    }
+
+    fn select_homelab_row(&mut self, m: &mut AppModel, key: &str) -> Option<Effect> {
+        Some(match key {
+            "homelab" => {
+                Self::go(m, Screen::HomeLab, "");
+                Effect::Platform(PlatformTask::HomeLabRefresh(false))
+            }
+            "homelab_status" => {
+                Self::go(m, Screen::HomeLab, pages::HOMELAB_STATUS);
+                Effect::Platform(PlatformTask::HomeLabRefresh(true))
+            }
+            "homelab_status_refresh" => Effect::Platform(PlatformTask::HomeLabRefresh(true)),
+            "homelab_travel" => Effect::Platform(PlatformTask::HomeLabTravelMode(
+                !m.platform.homelab.status.travel_mode,
+            )),
+            "homelab_cron" => {
+                Self::go(m, Screen::HomeLab, pages::HOMELAB_CRON);
+                Effect::Platform(PlatformTask::HomeLabCronList)
+            }
+            "homelab_cron_refresh" => Effect::Platform(PlatformTask::HomeLabCronList),
+            "homelab_setup" => {
+                Self::go(m, Screen::HomeLab, pages::HOMELAB_SETUP);
+                Effect::Platform(PlatformTask::HomeLabSetupStart)
+            }
+            _ => {
+                let line = key
+                    .strip_prefix("cron_toggle:")
+                    .and_then(|s| s.parse::<usize>().ok())?;
+                Effect::Platform(PlatformTask::HomeLabCronToggle(line))
+            }
+        })
     }
 }

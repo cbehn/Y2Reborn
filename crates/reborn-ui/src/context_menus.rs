@@ -369,6 +369,16 @@ impl Ui {
                 Self::close_modal(m);
                 return Effect::StopPlayback;
             }
+            "cron_run" => {
+                Self::close_modal(m);
+                if let Some(line) = source_key
+                    .strip_prefix("cron_toggle:")
+                    .and_then(|s| s.parse::<usize>().ok())
+                {
+                    return Effect::Platform(PlatformTask::HomeLabCronRun(line));
+                }
+                return Effect::None;
+            }
             "bt_forget" => {
                 m.navigation.modal = Some(Modal::Confirm(ConfirmAction::ForgetBluetooth));
                 m.navigation.modal_focus = 0;

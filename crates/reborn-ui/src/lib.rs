@@ -779,6 +779,7 @@ fn route(key: &str) -> Option<Screen> {
         "radio" => Screen::Radio,
         "lastfm" => Screen::LastFm,
         "error_reports" => Screen::ErrorReports,
+        "homelab" => Screen::HomeLab,
         _ => return None,
     })
 }

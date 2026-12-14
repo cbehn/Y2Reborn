@@ -108,6 +108,13 @@ pub(crate) fn run() -> Result<(), String> {
         }
     };
     startup_phase(&log, process_started, "model_restored");
+    if model.settings.time_zone == "UTC" && model.settings.time_zone_auto.is_none() {
+        if let Some(zone) = reborn_platform::homelab::read_system_timezone() {
+            if reborn_core::clock::zone(&zone).is_some() {
+                model.settings.time_zone = zone;
+            }
+        }
+    }
     if !headless {
         // A previous instance may have ended on the dark shutdown frame.
         let _ = power::blank(false);
@@ -553,6 +560,9 @@ pub(crate) fn run() -> Result<(), String> {
         zone_tried,
         zone_in_flight,
         download_poll,
+        setup_poll: Instant::now(),
+        setup_qr_active: false,
+        setup_saved_brightness: None,
         last_platform_screen,
         auto_output,
     };
@@ -840,6 +850,9 @@ pub(crate) struct MainLoop {
     zone_tried: Option<Instant>,
     zone_in_flight: bool,
     download_poll: Instant,
+    setup_poll: Instant,
+    setup_qr_active: bool,
+    setup_saved_brightness: Option<u8>,
     last_platform_screen: Screen,
     auto_output: AutoOutput,
 }
@@ -1099,6 +1112,9 @@ impl MainLoop {
                             json!({"zone": zone}),
                         );
                         rt.model.settings.time_zone = zone;
+                        reborn_platform::homelab::write_system_timezone(
+                            &rt.model.settings.time_zone,
+                        );
                         rt.checkpoint();
                         rt.dirty.mark_render();
                     }
@@ -1195,6 +1211,66 @@ impl MainLoop {
             if live != rt.model.platform.report {
                 rt.model.platform.report = live;
                 rt.dirty.mark_render();
+            }
+        }
+        self.poll_homelab_setup(rt);
+    }
+
+    fn poll_homelab_setup(&mut self, rt: &mut Runtime) {
+        let active = rt.model.screen == Screen::HomeLab && rt.model.navigation.filter == "setup";
+        if active && !self.setup_qr_active {
+            self.setup_qr_active = true;
+            if rt.model.platform.brightness_available {
+                let current = rt.model.effective_brightness();
+                if current < 80 {
+                    self.setup_saved_brightness = Some(current);
+                    let _ = power::set_brightness(80);
+                }
+            }
+        } else if !active && self.setup_qr_active {
+            self.setup_qr_active = false;
+            if let Some(prev) = self.setup_saved_brightness.take() {
+                if rt.model.platform.brightness_available {
+                    let _ = power::set_brightness(prev);
+                }
+            }
+            let running = rt
+                .model
+                .platform
+                .homelab
+                .setup
+                .as_ref()
+                .is_some_and(|s| matches!(s.state.as_str(), "listening" | "starting"));
+            if running {
+                let _ = rt.effect(Effect::Platform(
+                    reborn_core::PlatformTask::HomeLabSetupStop,
+                ));
+            }
+        }
+        if active && !rt.model.screen_off && self.setup_poll.elapsed() >= Duration::from_millis(500)
+        {
+            self.setup_poll = Instant::now();
+            if let Some(live) = reborn_platform::homelab::read_setup_session() {
+                let prev_state = rt
+                    .model
+                    .platform
+                    .homelab
+                    .setup
+                    .as_ref()
+                    .map(|s| s.state.as_str())
+                    .unwrap_or("");
+                if live.state != prev_state {
+                    match live.state.as_str() {
+                        "saved" => rt.ui.flash("Home Lab configuration saved"),
+                        "locked_out" => rt.ui.flash("Setup locked out after 5 bad tries"),
+                        "timeout" => rt.ui.flash("Home Lab setup timed out"),
+                        _ => {}
+                    }
+                }
+                if rt.model.platform.homelab.setup.as_ref() != Some(&live) {
+                    rt.model.platform.homelab.setup = Some(live);
+                    rt.dirty.mark_render();
+                }
             }
         }
     }

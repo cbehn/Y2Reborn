@@ -116,6 +116,7 @@ fn native_screen(
         | Screen::Storage
         | Screen::LastFm
         | Screen::ErrorReports
+        | Screen::HomeLab
         | Screen::Update => views_settings::screen(c, ui, m, tracks, interactive),
         Screen::Playlists | Screen::Playlist => {
             crate::views_playlists::screen(c, ui, m, tracks, has_art, interactive)
@@ -206,6 +207,7 @@ fn layout_keys(m: &AppModel, page: Option<&Page>, empty: bool) -> &'static [&'st
         Screen::Maintenance => keys!("maintenance"),
         Screen::Diagnostics => keys!("diagnostics"),
         Screen::DiagnosticSection => keys!("diagnostic"),
+        Screen::HomeLab => keys!("homelab"),
     }
 }
 
@@ -262,6 +264,7 @@ pub(crate) fn skin_layout<'s>(
     }
     // So is Wi-Fi Share's address with its code, and the drawing of the player's buttons.
     if (m.screen == Screen::SettingsLibrary && !ui.share.address.is_empty())
+        || (m.screen == Screen::HomeLab && m.navigation.filter == crate::pages::HOMELAB_SETUP)
         || crate::buttons_page::face(m).is_some()
         || film_playing(m)
     {
@@ -783,6 +786,7 @@ fn in_settings(screen: Screen) -> bool {
             | Screen::ErrorReports
             | Screen::Maintenance
             | Screen::About
+            | Screen::HomeLab
             | Screen::Settings
     )
 }
@@ -880,6 +884,10 @@ fn title_for(m: &AppModel, screen: Screen, filter: &str) -> String {
         Screen::Storage => "Storage".into(),
         Screen::Update if filter == crate::pages::SOFTWARE_UPDATE => "Software Update".into(),
         Screen::Update => "System".into(),
+        Screen::HomeLab if filter == crate::pages::HOMELAB_STATUS => "Home Lab Status".into(),
+        Screen::HomeLab if filter == crate::pages::HOMELAB_CRON => "Cron Jobs".into(),
+        Screen::HomeLab if filter == crate::pages::HOMELAB_SETUP => "Home Lab Setup".into(),
+        Screen::HomeLab => "Home Lab".into(),
         Screen::About => "About".into(),
         Screen::Maintenance => "Reset & Maintenance".into(),
         Screen::Diagnostics => "Diagnostics".into(),

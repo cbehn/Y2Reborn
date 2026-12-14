@@ -94,4 +94,6 @@ pub enum Screen {
     /// About & Updates > Error Reports; filter "info": what is sent, "save":
     /// where Save Report writes the file.
     ErrorReports,
+    /// Settings > Home Lab (hub, status, cron jobs, setup QR).
+    HomeLab,
 }

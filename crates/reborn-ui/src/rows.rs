@@ -409,6 +409,13 @@ impl Ui {
             }
             Screen::Queue => self.up_next_menu(m, key),
             Screen::Bluetooth => self.bluetooth_menu(m, key),
+            Screen::HomeLab if m.navigation.filter == crate::pages::HOMELAB_CRON => {
+                if key.is_some_and(|k| k.starts_with("cron_toggle:")) {
+                    vec![Item::new("Run Now", "cron_run")]
+                } else {
+                    vec![]
+                }
+            }
             Screen::Wifi => {
                 let Some(id) = key.and_then(|k| k.strip_prefix("saved:")) else {
                     return vec![];

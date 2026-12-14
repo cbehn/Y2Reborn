@@ -571,4 +571,10 @@ mod tests {
         assert_eq!(found, ["Music/Album/album.M3U", "Playlists/Mix.m3u8"]);
         std::fs::remove_dir_all(dir).unwrap();
     }
+
+    #[test]
+    fn hidden_or_system_excludes_gift_vault_and_staging() {
+        assert!(hidden_or_system(".gift_vault"));
+        assert!(hidden_or_system(".staging"));
+    }
 }

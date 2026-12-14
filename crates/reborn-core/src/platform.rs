@@ -882,3 +882,73 @@ impl ReportDestination {
             .find(|d| d.argument() == value)
     }
 }
+
+/// Reachability summary of one configured Home Lab service.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ServiceReach {
+    pub configured: bool,
+    pub url: String,
+    pub state: String,
+    pub last_sync: String,
+}
+
+/// Combined Y2Allen Home Lab diagnostics snapshot.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HomeLabStatus {
+    pub wifi_state: String,
+    pub wifi_ssid: String,
+    pub wifi_ip: String,
+    pub tailscale_installed: bool,
+    pub tailscale_connected: bool,
+    pub tailscale_ip: String,
+    pub travel_mode: bool,
+    pub battery_percent: u64,
+    pub charging_state: String,
+    pub usb_mode: String,
+    pub clock_valid: bool,
+    pub timezone: String,
+    pub sd_mounted: bool,
+    pub sd_total_bytes: u64,
+    pub sd_free_bytes: u64,
+    pub sd_music_bytes: u64,
+    pub sd_gift_bytes: u64,
+    pub sd_podcasts_bytes: u64,
+    pub sd_vault_bytes: u64,
+    pub navidrome: ServiceReach,
+    pub audiobookshelf: ServiceReach,
+    pub subwave: ServiceReach,
+    pub subwave_stations: usize,
+}
+
+/// One BusyBox crontab job entry from `/data/cron/root`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CronJob {
+    pub line: usize,
+    pub schedule: String,
+    pub command: String,
+    pub label: String,
+    pub enabled: bool,
+}
+
+/// Live state of the short-lived Home Lab Setup HTTP server (`/run/y2/setup-session.json`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SetupSession {
+    pub state: String,
+    pub mode: String,
+    pub url: String,
+    pub short_url: String,
+    pub code: String,
+    pub transport: String,
+    pub encrypted: bool,
+    pub attempts_remaining: u8,
+    pub message: String,
+}
+
+/// Presented Home Lab state owned by `PlatformState`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HomeLabState {
+    pub observed: bool,
+    pub status: HomeLabStatus,
+    pub cron_jobs: Vec<CronJob>,
+    pub setup: Option<SetupSession>,
+}

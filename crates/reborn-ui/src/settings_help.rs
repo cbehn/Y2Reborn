@@ -60,6 +60,36 @@ const HELP: &[Help] = &[
         "Updates, the player's name, the clock, reports, resets and About.",
         "",
     ),
+    help(
+        "homelab",
+        "Home Lab status, Travel Mode, cron jobs and QR service setup.",
+        "",
+    ),
+    // ---------------------------------------------------------------- Home Lab
+    help(
+        "homelab_status",
+        "Wi-Fi, Tailscale, Navidrome, Radio, SD storage and clock health.",
+        "Live status of your home-lab services, Tailscale tunnel, \
+         microSD namespaces, and NTP clock gate.",
+    ),
+    help(
+        "homelab_travel",
+        "Turns off Wi-Fi and background syncs to save battery while traveling.",
+        "Disables Wi-Fi and scheduled syncs while keeping local music \
+         and offline scrobbling active.",
+    ),
+    help(
+        "homelab_cron",
+        "View and toggle custom scheduled tasks in /data/cron/root.",
+        "Enable or disable individual cron entries on Y2DATA, \
+         or hold Select on a job to run it now.",
+    ),
+    help(
+        "homelab_setup",
+        "Scan a QR code from your phone to configure Home Lab services.",
+        "Starts a short-lived local setup page (Tailscale-first) \
+         to configure Navidrome, Radio, and Podcasts.",
+    ),
     // ------------------------------------------------------------------ Bluetooth
     help(
         "bt_codecs",
@@ -412,6 +442,7 @@ pub(crate) fn explained(m: &AppModel) -> bool {
         | Screen::About => true,
         Screen::Bluetooth => m.navigation.filter == crate::pages::BT_CODECS,
         Screen::Update => m.navigation.filter.is_empty(),
+        Screen::HomeLab => m.navigation.filter.is_empty(),
         _ => false,
     }
 }
@@ -663,6 +694,7 @@ mod tests {
             (Screen::Maintenance, ""),
             (Screen::About, ""),
             (Screen::Bluetooth, crate::pages::BT_CODECS),
+            (Screen::HomeLab, ""),
         ];
         for &(screen, filter) in pages {
             m.screen = screen;
@@ -671,7 +703,7 @@ mod tests {
             let rows = crate::pages::page(&ui, &m, &[]).rows;
             assert!(!rows.is_empty(), "{screen:?} {filter}");
             assert!(
-                rows.len() <= if screen == Screen::Settings { 8 } else { 6 },
+                rows.len() <= if screen == Screen::Settings { 9 } else { 6 },
                 "{screen:?} {filter}: a page holds at most six rows"
             );
             for (focus, row) in rows.iter().enumerate() {

@@ -446,6 +446,62 @@ impl Runtime {
                 }
                 p.failure = Some(error);
             }
+            client::Reply::HomeLab(task, outcome) => {
+                if p.busy == Some(task) {
+                    p.busy = None;
+                }
+                match outcome {
+                    Ok(reborn_platform::homelab::HomeLabReply::Status(st)) => {
+                        p.homelab.status = *st;
+                        p.homelab.observed = true;
+                        p.failure = None;
+                    }
+                    Ok(reborn_platform::homelab::HomeLabReply::TravelMode(on)) => {
+                        p.homelab.status.travel_mode = on;
+                        p.failure = None;
+                        self.ui.flash(if on {
+                            "Travel Mode On"
+                        } else {
+                            "Travel Mode Off"
+                        });
+                    }
+                    Ok(reborn_platform::homelab::HomeLabReply::CronJobs(jobs)) => {
+                        p.homelab.cron_jobs = jobs;
+                        p.failure = None;
+                    }
+                    Ok(reborn_platform::homelab::HomeLabReply::CronToggled(job)) => {
+                        if let Some(existing) =
+                            p.homelab.cron_jobs.iter_mut().find(|j| j.line == job.line)
+                        {
+                            *existing = job.clone();
+                        }
+                        p.failure = None;
+                        self.ui.flash(format!(
+                            "{}: {}",
+                            job.label,
+                            if job.enabled { "On" } else { "Off" }
+                        ));
+                    }
+                    Ok(reborn_platform::homelab::HomeLabReply::CronRan {
+                        ok, exit_code, ..
+                    }) => {
+                        p.failure = None;
+                        self.ui.flash(if ok {
+                            "Cron job finished".into()
+                        } else {
+                            format!("Cron job failed (exit {exit_code})")
+                        });
+                    }
+                    Ok(reborn_platform::homelab::HomeLabReply::Setup(session)) => {
+                        p.homelab.setup = (session.state != "cancelled").then_some(session);
+                        p.failure = None;
+                    }
+                    Err(error) => {
+                        self.ui.flash(error.clone());
+                        p.failure = Some(error);
+                    }
+                }
+            }
         }
         if restart_after_setup {
             if let Err(error) = self.effect(Effect::Reboot) {

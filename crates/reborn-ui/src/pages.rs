@@ -3,11 +3,13 @@
 //! A page is an optional hero message (empty, off, error or progress state),
 //! a few static facts, and the interactive rows the wheel moves through.
 //! Engineering detail is never placed here; it belongs to `diagnostics`.
+mod homelab;
 mod library;
 mod radio;
 use crate::{
     components::output_label, BluetoothDeviceView, Item, NetworkView, RowKind, Ui, WifiStatus,
 };
+pub(crate) use homelab::{HOMELAB_CRON, HOMELAB_SETUP, HOMELAB_STATUS};
 use reborn_core::{
     platform::{
         human_bytes, ChargingState, HealthLevel, LowBattery, SdCard, SleepPhase, SleepProblem,
@@ -212,6 +214,7 @@ fn page_of(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
         Screen::NowPlaying => Page::default(),
         Screen::TrackInfo => track_info(m, tracks),
         Screen::Settings => settings(ui, m, tracks),
+        Screen::HomeLab => homelab::page(m),
         Screen::Wifi => radio_firmware(m, "Wi-Fi").unwrap_or_else(|| wifi(ui)),
         Screen::Radio => radio::radio_menu(ui, m.navigation.filter == crate::RADIO_INTERNET),
         Screen::RadioStations => radio::radio_stations(ui),
@@ -415,6 +418,7 @@ fn settings(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
         .with_kind(RowKind::Chevron),
         row("Battery", "battery", battery_summary(m)).with_kind(RowKind::Chevron),
         row("System", "update", update).with_kind(RowKind::Chevron),
+        row("Home Lab", "homelab", homelab::summary(m)).with_kind(RowKind::Chevron),
     ])
 }
 
