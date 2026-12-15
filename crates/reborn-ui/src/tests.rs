@@ -10184,3 +10184,22 @@ fn battery_saver_is_a_picker_of_battery() {
     let page = crate::pages::page(&ui, &m, &m.library.tracks.clone());
     assert_eq!(page.rows[0].secondary, "On now");
 }
+
+#[test]
+fn home_header_shows_y2allen_and_platform_release_version() {
+    let ui = radios();
+    let mut m = app(Screen::Home);
+    let without_release = drawn_text(&ui.draw(&m, &m.library.tracks, false));
+    assert!(without_release.contains("Y2Allen"), "{without_release}");
+    assert!(!without_release.contains("Reborn"), "{without_release}");
+    assert!(
+        !without_release.contains(&crate::pages::short_version(reborn_core::VERSION)),
+        "{without_release}"
+    );
+
+    m.platform.snapshot.info.release_version = Some("0.1.1.0".into());
+    let with_release = drawn_text(&ui.draw(&m, &m.library.tracks, false));
+    assert!(with_release.contains("Y2Allen"), "{with_release}");
+    assert!(with_release.contains("0.1.1.0"), "{with_release}");
+    assert!(!with_release.contains("Reborn"), "{with_release}");
+}

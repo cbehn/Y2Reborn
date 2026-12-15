@@ -43,19 +43,29 @@ pub fn home_bar(c: &mut Canvas, ui: &Ui, m: &AppModel) {
         + c.text(
             16.,
             18. + Face::S15.mid_offset(),
-            "Reborn",
+            "Y2Allen",
             Face::S15,
             color::TEXT,
         );
-    let version = crate::pages::short_version(reborn_core::VERSION);
-    c.text_mid(
-        x + 7.,
-        18.,
-        left - 14. - x - 7.,
-        &version,
-        Face::R13,
-        color::MUTED,
-    );
+    if let Some(version) = m
+        .platform
+        .snapshot
+        .info
+        .release_version
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(crate::pages::short_version)
+    {
+        c.text_mid(
+            x + 7.,
+            18.,
+            left - 14. - x - 7.,
+            &version,
+            Face::R13,
+            color::MUTED,
+        );
+    }
     let end = c.draw.len();
     c.mark_moving(Moving::StatusBar { start, end });
 }
