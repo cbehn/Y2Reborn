@@ -567,8 +567,14 @@ impl Runtime {
                     start_ssh_pair = auto_pair;
                 }
                 Err(error) => {
-                    self.ui.flash(error.clone());
-                    p.failure = Some(error);
+                    p.failure = Some(error.clone());
+                    if task == PlatformTask::HomeLabTailscaleLogin
+                        && self.model.screen == Screen::HomeLab
+                        && self.model.navigation.filter == "tailscale_qr"
+                    {
+                        let _ = self.ui.model_action(&mut self.model, Action::Back);
+                    }
+                    self.ui.flash(error);
                 }
             }
         }

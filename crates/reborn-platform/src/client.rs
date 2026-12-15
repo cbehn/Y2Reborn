@@ -406,11 +406,11 @@ fn execute_homelab_tailscale(task: PlatformTask) -> Result<crate::homelab::HomeL
     use PlatformTask::*;
     let (action, timeout) = match task {
         HomeLabTailscaleStatus => ("status", 10),
-        HomeLabTailscaleEnable => ("enable", 20),
+        HomeLabTailscaleEnable => ("enable", 25),
         HomeLabTailscaleDisable => ("disable", 10),
-        HomeLabTailscaleLogin => ("login", 20),
+        HomeLabTailscaleLogin => ("login", 25),
         HomeLabTailscaleCancel => ("cancel", 10),
-        HomeLabTailscaleLogout => ("logout", 20),
+        HomeLabTailscaleLogout => ("logout", 25),
         _ => return Err("not_a_tailscale_task".into()),
     };
     call(&["homelab", "tailscale", action], timeout)
