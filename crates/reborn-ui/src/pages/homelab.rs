@@ -8,6 +8,9 @@ pub(crate) const HOMELAB_TAILSCALE: &str = "tailscale";
 pub(crate) const HOMELAB_TAILSCALE_QR: &str = "tailscale_qr";
 pub(crate) const HOMELAB_SSH: &str = "ssh";
 pub(crate) const HOMELAB_SSH_QR: &str = "ssh_qr";
+pub(crate) const HOMELAB_NAVIDROME: &str = "navidrome";
+pub(crate) const HOMELAB_NAVIDROME_PROMPT: &str = "navidrome_prompt";
+pub(crate) const HOMELAB_NAVIDROME_FORCE_WARN: &str = "navidrome_force_warn";
 
 /// Short value summary shown on the Settings root row.
 pub(super) fn summary(m: &AppModel) -> String {
@@ -66,6 +69,25 @@ pub(super) fn ssh_summary(m: &AppModel) -> String {
     "Off".into()
 }
 
+/// Short value summary for Settings → Home Lab → Navidrome Sync.
+pub(super) fn navidrome_summary(m: &AppModel) -> String {
+    let hl = &m.platform.homelab;
+    if !hl.navidrome_observed {
+        return String::new();
+    }
+    let nv = &hl.navidrome;
+    if nv.progress.state == "running" {
+        return "Syncing".into();
+    }
+    if !nv.configured {
+        return "Setup".into();
+    }
+    if !nv.last_sync.timestamp.is_empty() && !nv.last_sync.ok {
+        return "Attention".into();
+    }
+    "Ready".into()
+}
+
 /// Build the `Screen::HomeLab` page for the active navigation filter.
 pub(super) fn page(ui: &Ui, m: &AppModel) -> Page {
     match m.navigation.filter.as_str() {
@@ -76,6 +98,9 @@ pub(super) fn page(ui: &Ui, m: &AppModel) -> Page {
         HOMELAB_TAILSCALE_QR => tailscale_qr_page(m),
         HOMELAB_SSH => ssh_page(ui, m),
         HOMELAB_SSH_QR => ssh_qr_page(m),
+        HOMELAB_NAVIDROME => navidrome_page(m),
+        HOMELAB_NAVIDROME_PROMPT => navidrome_prompt_page(m),
+        HOMELAB_NAVIDROME_FORCE_WARN => navidrome_force_warn_page(),
         _ => hub_page(m),
     }
 }
@@ -91,32 +116,36 @@ fn hub_page(m: &AppModel) -> Page {
     } else {
         hl.status.wifi_state.clone()
     };
-    let cron_val = if hl.cron_jobs.is_empty() {
-        String::new()
-    } else {
-        let on = hl.cron_jobs.iter().filter(|j| j.enabled).count();
-        format!("{on}/{} on", hl.cron_jobs.len())
-    };
     Page::rows(vec![
         row("Home Lab Status", "homelab_status", status_val).with_kind(RowKind::Chevron),
+        row("Navidrome Sync", "homelab_navidrome", navidrome_summary(m))
+            .with_kind(RowKind::Chevron),
         row("Tailscale", "homelab_tailscale", tailscale_summary(m)).with_kind(RowKind::Chevron),
         row("SSH", "homelab_ssh", ssh_summary(m)).with_kind(RowKind::Chevron),
         row("Travel / Offline Mode", "homelab_travel", "")
             .with_kind(RowKind::Toggle(hl.status.travel_mode)),
-        row("Cron Jobs", "homelab_cron", cron_val).with_kind(RowKind::Chevron),
         row("Home Lab Setup", "homelab_setup", "QR Code").with_kind(RowKind::Chevron),
     ])
 }
 
 fn status_page(m: &AppModel) -> Page {
     let hl = &m.platform.homelab;
+    let cron_val = if hl.cron_jobs.is_empty() {
+        String::new()
+    } else {
+        let on = hl.cron_jobs.iter().filter(|j| j.enabled).count();
+        format!("{on}/{} on", hl.cron_jobs.len())
+    };
     if !hl.observed {
         return Page {
             hero: Some(Hero {
                 title: "Checking Home Lab…".into(),
                 body: "Reading Wi-Fi, Tailscale, storage, and services.".into(),
             }),
-            rows: vec![row("Refresh", "homelab_status_refresh", "")],
+            rows: vec![
+                row("Refresh", "homelab_status_refresh", ""),
+                row("Cron Jobs", "homelab_cron", cron_val).with_kind(RowKind::Chevron),
+            ],
             ..Default::default()
         };
     }
@@ -171,7 +200,10 @@ fn status_page(m: &AppModel) -> Page {
             ("Power / USB".into(), power),
             ("Clock".into(), clock),
         ],
-        rows: vec![row("Refresh Status", "homelab_status_refresh", "")],
+        rows: vec![
+            row("Refresh Status", "homelab_status_refresh", ""),
+            row("Cron Jobs", "homelab_cron", cron_val).with_kind(RowKind::Chevron),
+        ],
         ..Default::default()
     }
 }
@@ -382,6 +414,193 @@ fn ssh_qr_page(m: &AppModel) -> Page {
             body,
         }),
         rows: vec![row("Close", "ssh_qr_close", "")],
+        ..Default::default()
+    }
+}
+
+fn navidrome_page(m: &AppModel) -> Page {
+    let hl = &m.platform.homelab;
+    if !hl.navidrome_observed {
+        return Page {
+            hero: Some(Hero {
+                title: "Checking Navidrome…".into(),
+                body: "Reading storage budget and sync settings.".into(),
+            }),
+            rows: vec![row("Refresh", "nav_refresh", "")],
+            ..Default::default()
+        };
+    }
+    let nv = &hl.navidrome;
+    let running = nv.progress.state == "running";
+    let status_val = if running {
+        if nv.progress.total > 0 {
+            format!(
+                "{} ({}/{})",
+                nv.progress.message, nv.progress.current, nv.progress.total
+            )
+        } else {
+            nv.progress.message.clone()
+        }
+    } else if !nv.configured {
+        "Not configured — use Home Lab Setup (QR)".into()
+    } else if hl.status.travel_mode {
+        "Travel Mode (Paused)".into()
+    } else {
+        nv.url.clone()
+    };
+
+    let b = &nv.budget;
+    let storage_val = if b.sd_mounted {
+        format!(
+            "T1 {} · T2 {} · Pod {} · Gift {} · Buf {}",
+            human_bytes(b.current_tier1_bytes),
+            human_bytes(b.current_tier2_bytes),
+            human_bytes(b.podcasts_bytes),
+            human_bytes(b.gift_bytes),
+            human_bytes(b.buffer_bytes),
+        )
+    } else {
+        "No SD card mounted".into()
+    };
+
+    let last_val = if nv.last_sync.message.is_empty() {
+        "Never synced".into()
+    } else {
+        nv.last_sync.message.clone()
+    };
+
+    let mut facts = vec![
+        ("Status".into(), status_val),
+        ("Storage".into(), storage_val),
+        (
+            "Tier 2 Est.".into(),
+            format!("~{} hrs ({})", nv.tier2_est_hours, nv.tier2_quality_label),
+        ),
+        ("Last Sync".into(), last_val),
+    ];
+    if !nv.notice.is_empty() {
+        facts.push(("Notice".into(), nv.notice.clone()));
+    }
+
+    let mut rows = Vec::new();
+    if running {
+        rows.push(row("Cancel Sync", "nav_cancel", ""));
+    } else if nv.configured {
+        rows.push(disabled(
+            row("Sync Now", "nav_sync_now", "").with_kind(RowKind::Chevron),
+            !hl.status.travel_mode,
+        ));
+    } else {
+        rows.push(
+            row("Open Home Lab Setup", "homelab_setup", "QR Code").with_kind(RowKind::Chevron),
+        );
+    }
+    rows.push(
+        row("Auto-Sync on Charge", "nav_auto_charge", "")
+            .with_kind(RowKind::Toggle(nv.auto_sync_on_charge)),
+    );
+    rows.push(
+        row("Auto Downgrade & Evict", "nav_auto_evict", "")
+            .with_kind(RowKind::Toggle(nv.auto_downgrade_evict)),
+    );
+    rows.push(
+        row("Sync Play Counts", "nav_scrobble", "").with_kind(RowKind::Toggle(nv.scrobble_enabled)),
+    );
+    rows.push(
+        row("Two-Way Star Sync", "nav_star_sync", "")
+            .with_kind(RowKind::Toggle(nv.star_sync_enabled)),
+    );
+    rows.push(row(
+        "Tier 1 Lossless Split",
+        "nav_tier1_pct",
+        format!("{}%", nv.tier1_percent),
+    ));
+    rows.push(row(
+        "Tier 2 Quality",
+        "nav_tier2_qual",
+        format!("{} (~{}h)", nv.tier2_quality_label, nv.tier2_est_hours),
+    ));
+    rows.push(row("Refresh", "nav_refresh", ""));
+
+    Page {
+        facts,
+        rows,
+        ..Default::default()
+    }
+}
+
+fn navidrome_prompt_page(m: &AppModel) -> Page {
+    let nv = &m.platform.homelab.navidrome;
+    let plan = &nv.plan;
+    let (title, rows) = match plan.failure_state.as_str() {
+        "confirm_needed" => (
+            "Confirm Sync",
+            vec![
+                row("Proceed", "nav_sync_normal", ""),
+                row("Cancel", "back", ""),
+            ],
+        ),
+        "quota_full" => (
+            "Storage Full",
+            vec![
+                row("Allow Once & Sync", "nav_sync_allow_once", ""),
+                row("Enable Auto & Sync", "nav_sync_enable_auto", ""),
+                row("Cancel", "back", ""),
+            ],
+        ),
+        "pinned_overflow" | "storage_overflow" => {
+            let mut r = vec![row("OK", "back", "")];
+            if plan.forced_can_fit {
+                r.push(
+                    row("Forced Aggressive Downgrade & Evict", "nav_force_warn", "")
+                        .with_kind(RowKind::Chevron),
+                );
+            }
+            ("Can't Fit", r)
+        }
+        "auth_proxy_blocked" => (
+            "Auth / Proxy Blocked",
+            vec![
+                row("Open Home Lab Setup (QR)", "homelab_setup", "").with_kind(RowKind::Chevron),
+                row("Cancel", "back", ""),
+            ],
+        ),
+        "server_unreachable" => {
+            let mut r = vec![row("Retry", "nav_sync_now", "")];
+            if !nv.tailscale_connected {
+                r.push(row("Open Tailscale", "homelab_tailscale", "").with_kind(RowKind::Chevron));
+            }
+            r.push(row("Cancel", "back", ""));
+            ("Server Unreachable", r)
+        }
+        _ => (
+            "Storage Low / Paused",
+            vec![row("Retry", "nav_sync_now", ""), row("OK", "back", "")],
+        ),
+    };
+    Page {
+        hero: Some(Hero {
+            title: title.into(),
+            body: plan.message.clone(),
+        }),
+        rows,
+        ..Default::default()
+    }
+}
+
+fn navidrome_force_warn_page() -> Page {
+    Page {
+        hero: Some(Hero {
+            title: "Forced Aggressive Cleanup?".into(),
+            body: "Normal rules will be broken and results are unpredictable: may downgrade \
+                   pinned lossless playlists and aggressively evict older tracks. Gift Vault \
+                   is never touched."
+                .into(),
+        }),
+        rows: vec![
+            row("Confirm Forced Sync", "nav_sync_force", ""),
+            row("Cancel", "back", ""),
+        ],
         ..Default::default()
     }
 }

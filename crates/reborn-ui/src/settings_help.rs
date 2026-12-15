@@ -101,6 +101,42 @@ const HELP: &[Help] = &[
         "Starts a short-lived local setup page (Tailscale-first) \
          to configure Navidrome, Radio, and Podcasts.",
     ),
+    help(
+        "homelab_navidrome",
+        "Sync two-tier lossless & compressed music wirelessly from Navidrome.",
+        "Keeps pinned & favorite tracks lossless (Tier 1) and packs the rest \
+         in compressed Opus/AAC (Tier 2), while never touching Gift tracks.",
+    ),
+    help(
+        "nav_auto_charge",
+        "Automatically sync Navidrome when plugged into a wall charger on Wi-Fi.",
+        "Respects cooldown and optional quiet hours; skips cleanly if offline.",
+    ),
+    help(
+        "nav_auto_evict",
+        "Automatically downgrade or evict older music when storage fills up.",
+        "When Off, Sync Now asks before downgrading or removing any track.",
+    ),
+    help(
+        "nav_scrobble",
+        "Send offline play counts back to Navidrome on each sync.",
+        "",
+    ),
+    help(
+        "nav_star_sync",
+        "Keep Favorites synced two-way between this player and Navidrome.",
+        "",
+    ),
+    help(
+        "nav_tier1_pct",
+        "Share of the Navidrome Music Pool reserved for original lossless files.",
+        "",
+    ),
+    help(
+        "nav_tier2_qual",
+        "Transcoded quality for Tier 2 songs, with live listening-hours estimate.",
+        "",
+    ),
     // ---------------------------------------------------------------- Tailscale & SSH
     help(
         "ts_toggle",

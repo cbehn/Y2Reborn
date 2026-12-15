@@ -899,6 +899,15 @@ fn title_for(m: &AppModel, screen: Screen, filter: &str) -> String {
         }
         Screen::HomeLab if filter == crate::pages::HOMELAB_SSH => "SSH".into(),
         Screen::HomeLab if filter == crate::pages::HOMELAB_SSH_QR => "SSH Key Pairing".into(),
+        Screen::HomeLab if filter == crate::pages::HOMELAB_NAVIDROME => "Navidrome Sync".into(),
+        Screen::HomeLab
+            if matches!(
+                filter,
+                crate::pages::HOMELAB_NAVIDROME_PROMPT | crate::pages::HOMELAB_NAVIDROME_FORCE_WARN
+            ) =>
+        {
+            "Navidrome Sync".into()
+        }
         Screen::HomeLab => "Home Lab".into(),
         Screen::About => "About".into(),
         Screen::Maintenance => "Reset & Maintenance".into(),

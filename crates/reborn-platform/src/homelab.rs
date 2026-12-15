@@ -1,7 +1,8 @@
 //! Typed Y2Allen Home Lab IPC parsers, setup session reader, and `/data/system/timezone` bridge.
 
 use reborn_core::platform::{
-    CronJob, HomeLabStatus, ServiceReach, SetupSession, SshStatus, TailscaleStatus,
+    CronJob, HomeLabStatus, NavidromeBudget, NavidromeLastSync, NavidromePlan, NavidromeProgress,
+    NavidromeStatus, ServiceReach, SetupSession, SshStatus, TailscaleStatus,
 };
 use serde::Deserialize;
 use std::fs;
@@ -10,6 +11,7 @@ use std::path::Path;
 
 const TIMEZONE_FILE: &str = "/data/system/timezone";
 const SETUP_SESSION_FILE: &str = "/run/y2/setup-session.json";
+const NAVIDROME_PROGRESS_FILE: &str = "/run/y2/navidrome-sync.json";
 
 /// Typed reply payload returned by `PlatformTask::HomeLab*` operations.
 #[derive(Debug, Clone)]
@@ -27,6 +29,7 @@ pub enum HomeLabReply {
     Setup(SetupSession),
     Tailscale(TailscaleStatus),
     Ssh(SshStatus),
+    Navidrome(Box<NavidromeStatus>),
 }
 
 /// Read persisted IANA timezone from `/data/system/timezone` if present and non-empty.
@@ -77,6 +80,13 @@ fn write_timezone_at(path: &Path, zone: &str) {
 pub fn read_setup_session() -> Option<SetupSession> {
     let raw = fs::read_to_string(SETUP_SESSION_FILE).ok()?;
     let dto: SetupDto = serde_json::from_str(&raw).ok()?;
+    Some(dto.into_core())
+}
+
+/// Read the non-blocking live Navidrome sync progress from `/run/y2/navidrome-sync.json`.
+pub fn read_navidrome_progress() -> Option<NavidromeProgress> {
+    let raw = fs::read_to_string(NAVIDROME_PROGRESS_FILE).ok()?;
+    let dto: NavidromeProgressDto = serde_json::from_str(&raw).ok()?;
     Some(dto.into_core())
 }
 
@@ -370,6 +380,165 @@ pub fn parse_ssh(value: serde_json::Value) -> Result<SshStatus, String> {
     Ok(dto.into_core())
 }
 
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct NavidromeBudgetDto {
+    sd_mounted: bool,
+    total_bytes: u64,
+    free_bytes: u64,
+    gift_bytes: u64,
+    buffer_bytes: u64,
+    podcasts_bytes: u64,
+    music_pool_bytes: u64,
+    tier1_target_bytes: u64,
+    tier2_target_bytes: u64,
+    current_music_bytes: u64,
+    current_tier1_bytes: u64,
+    current_tier2_bytes: u64,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct NavidromeProgressDto {
+    state: String,
+    phase: String,
+    current: usize,
+    total: usize,
+    bytes_done: u64,
+    bytes_total: u64,
+    current_track: String,
+    message: String,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct NavidromeLastSyncDto {
+    timestamp: String,
+    ok: bool,
+    failure_state: String,
+    message: String,
+    added: usize,
+    upgraded: usize,
+    downgraded: usize,
+    evicted: usize,
+    deleted: usize,
+    skipped: usize,
+    bytes_downloaded: u64,
+    notice: String,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct NavidromePlanDto {
+    failure_state: String,
+    message: String,
+    add: usize,
+    upgrade: usize,
+    downgrade: usize,
+    evict: usize,
+    delete: usize,
+    bytes_to_download: u64,
+    forced_can_fit: bool,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct NavidromeStatusDto {
+    configured: bool,
+    url: String,
+    username: String,
+    tailscale_connected: bool,
+    auto_sync_on_charge: bool,
+    auto_downgrade_evict: bool,
+    scrobble_enabled: bool,
+    star_sync_enabled: bool,
+    tier1_percent: u8,
+    tier2_quality: String,
+    tier2_quality_label: String,
+    tier2_est_hours: u64,
+    tracked_count: usize,
+    budget: NavidromeBudgetDto,
+    progress: NavidromeProgressDto,
+    last_sync: NavidromeLastSyncDto,
+    notice: String,
+    plan: NavidromePlanDto,
+}
+
+impl NavidromeProgressDto {
+    fn into_core(self) -> NavidromeProgress {
+        NavidromeProgress {
+            state: self.state,
+            phase: self.phase,
+            current: self.current,
+            total: self.total,
+            bytes_done: self.bytes_done,
+            bytes_total: self.bytes_total,
+            current_track: self.current_track,
+            message: self.message,
+        }
+    }
+}
+
+pub fn parse_navidrome(value: serde_json::Value) -> Result<NavidromeStatus, String> {
+    let dto: NavidromeStatusDto = serde_json::from_value(value).map_err(|e| e.to_string())?;
+    Ok(NavidromeStatus {
+        configured: dto.configured,
+        url: dto.url,
+        username: dto.username,
+        tailscale_connected: dto.tailscale_connected,
+        auto_sync_on_charge: dto.auto_sync_on_charge,
+        auto_downgrade_evict: dto.auto_downgrade_evict,
+        scrobble_enabled: dto.scrobble_enabled,
+        star_sync_enabled: dto.star_sync_enabled,
+        tier1_percent: dto.tier1_percent,
+        tier2_quality: dto.tier2_quality,
+        tier2_quality_label: dto.tier2_quality_label,
+        tier2_est_hours: dto.tier2_est_hours,
+        tracked_count: dto.tracked_count,
+        budget: NavidromeBudget {
+            sd_mounted: dto.budget.sd_mounted,
+            total_bytes: dto.budget.total_bytes,
+            free_bytes: dto.budget.free_bytes,
+            gift_bytes: dto.budget.gift_bytes,
+            buffer_bytes: dto.budget.buffer_bytes,
+            podcasts_bytes: dto.budget.podcasts_bytes,
+            music_pool_bytes: dto.budget.music_pool_bytes,
+            tier1_target_bytes: dto.budget.tier1_target_bytes,
+            tier2_target_bytes: dto.budget.tier2_target_bytes,
+            current_music_bytes: dto.budget.current_music_bytes,
+            current_tier1_bytes: dto.budget.current_tier1_bytes,
+            current_tier2_bytes: dto.budget.current_tier2_bytes,
+        },
+        progress: dto.progress.into_core(),
+        last_sync: NavidromeLastSync {
+            timestamp: dto.last_sync.timestamp,
+            ok: dto.last_sync.ok,
+            failure_state: dto.last_sync.failure_state,
+            message: dto.last_sync.message,
+            added: dto.last_sync.added,
+            upgraded: dto.last_sync.upgraded,
+            downgraded: dto.last_sync.downgraded,
+            evicted: dto.last_sync.evicted,
+            deleted: dto.last_sync.deleted,
+            skipped: dto.last_sync.skipped,
+            bytes_downloaded: dto.last_sync.bytes_downloaded,
+            notice: dto.last_sync.notice,
+        },
+        notice: dto.notice,
+        plan: NavidromePlan {
+            failure_state: dto.plan.failure_state,
+            message: dto.plan.message,
+            add: dto.plan.add,
+            upgrade: dto.plan.upgrade,
+            downgrade: dto.plan.downgrade,
+            evict: dto.plan.evict,
+            delete: dto.plan.delete,
+            bytes_to_download: dto.plan.bytes_to_download,
+            forced_can_fit: dto.plan.forced_can_fit,
+        },
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -447,5 +616,37 @@ mod tests {
         assert!(ssh.running);
         assert_eq!(ssh.authorized_keys, 2);
         assert_eq!(ssh.host_fingerprint, "sha256!! xyz");
+
+        let nav = parse_navidrome(serde_json::json!({
+            "configured": true,
+            "url": "https://navidrome.homeport.fyi",
+            "username": "allen",
+            "tailscale_connected": true,
+            "auto_sync_on_charge": true,
+            "auto_downgrade_evict": false,
+            "scrobble_enabled": true,
+            "star_sync_enabled": true,
+            "tier1_percent": 50,
+            "tier2_quality": "opus_192",
+            "tier2_quality_label": "Opus 192k",
+            "tier2_est_hours": 420,
+            "budget": {
+                "sd_mounted": true,
+                "total_bytes": 128_000_000_000u64,
+                "free_bytes": 64_000_000_000u64
+            },
+            "plan": {
+                "failure_state": "quota_full",
+                "message": "Storage full",
+                "downgrade": 3,
+                "forced_can_fit": true
+            }
+        }))
+        .unwrap();
+        assert!(nav.configured);
+        assert_eq!(nav.tier1_percent, 50);
+        assert_eq!(nav.tier2_est_hours, 420);
+        assert_eq!(nav.plan.failure_state, "quota_full");
+        assert!(nav.plan.forced_can_fit);
     }
 }

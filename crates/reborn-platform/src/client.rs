@@ -330,7 +330,12 @@ fn execute(task: PlatformTask) -> Reply {
         | HomeLabSshDisable
         | HomeLabSshAutoOff(_)
         | HomeLabSshClearKeys
-        | HomeLabSshPairStart => return Reply::HomeLab(task, execute_homelab(task)),
+        | HomeLabSshPairStart
+        | HomeLabNavidromeStatus
+        | HomeLabNavidromeSet(_, _)
+        | HomeLabNavidromePlan
+        | HomeLabNavidromeSync(_)
+        | HomeLabNavidromeCancel => return Reply::HomeLab(task, execute_homelab(task)),
     };
     Reply::Operation(
         task,
@@ -397,6 +402,11 @@ fn execute_homelab(task: PlatformTask) -> Result<crate::homelab::HomeLabReply, S
         | HomeLabTailscaleLogout => execute_homelab_tailscale(task),
         HomeLabSshStatus | HomeLabSshEnable | HomeLabSshDisable | HomeLabSshAutoOff(_)
         | HomeLabSshClearKeys => execute_homelab_ssh(task),
+        HomeLabNavidromeStatus
+        | HomeLabNavidromeSet(_, _)
+        | HomeLabNavidromePlan
+        | HomeLabNavidromeSync(_)
+        | HomeLabNavidromeCancel => execute_homelab_navidrome(task),
         _ => Err("not_a_homelab_task".into()),
     }
 }
@@ -434,6 +444,20 @@ fn execute_homelab_ssh(task: PlatformTask) -> Result<crate::homelab::HomeLabRepl
         _ => return Err("not_an_ssh_task".into()),
     }?;
     homelab::parse_ssh(raw).map(HomeLabReply::Ssh)
+}
+
+fn execute_homelab_navidrome(task: PlatformTask) -> Result<crate::homelab::HomeLabReply, String> {
+    use crate::homelab::{self, HomeLabReply};
+    use PlatformTask::*;
+    let raw = match task {
+        HomeLabNavidromeStatus => call(&["homelab", "navidrome", "status"], 10),
+        HomeLabNavidromeSet(k, v) => call(&["homelab", "navidrome", "set", k, v], 10),
+        HomeLabNavidromePlan => call(&["homelab", "navidrome", "plan"], 35),
+        HomeLabNavidromeSync(mode) => call(&["homelab", "navidrome", "start", mode], 15),
+        HomeLabNavidromeCancel => call(&["homelab", "navidrome", "cancel"], 10),
+        _ => return Err("not_a_navidrome_task".into()),
+    }?;
+    homelab::parse_navidrome(raw).map(|st| HomeLabReply::Navidrome(Box::new(st)))
 }
 
 /// Run an error report task, then read the state it left.

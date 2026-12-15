@@ -1316,6 +1316,27 @@ impl MainLoop {
             let _ = rt.effect(Effect::Platform(
                 reborn_core::PlatformTask::HomeLabTailscaleStatus,
             ));
+        } else if rt.model.screen == Screen::HomeLab
+            && rt.model.navigation.filter == "navidrome"
+            && rt.model.platform.homelab.navidrome.progress.state == "running"
+            && self.setup_poll.elapsed() >= Duration::from_secs(1)
+        {
+            self.setup_poll = Instant::now();
+            if let Some(live) = reborn_platform::homelab::read_navidrome_progress() {
+                let finished = live.state != "running";
+                if rt.model.platform.homelab.navidrome.progress != live {
+                    if finished && !live.message.is_empty() {
+                        rt.ui.flash(live.message.clone());
+                    }
+                    rt.model.platform.homelab.navidrome.progress = live;
+                    rt.dirty.mark_render();
+                }
+                if finished && rt.model.platform.busy.is_none() {
+                    let _ = rt.effect(Effect::Platform(
+                        reborn_core::PlatformTask::HomeLabNavidromeStatus,
+                    ));
+                }
+            }
         }
     }
 

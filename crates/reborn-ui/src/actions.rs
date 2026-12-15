@@ -954,12 +954,107 @@ impl Ui {
                 let _ = self.model_action(m, Action::Back);
                 Effect::Platform(PlatformTask::HomeLabSetupStop)
             }
+            other if other == "homelab_navidrome" || other.starts_with("nav_") => {
+                return self.select_navidrome_row(m, other);
+            }
             _ => {
                 let line = key
                     .strip_prefix("cron_toggle:")
                     .and_then(|s| s.parse::<usize>().ok())?;
                 Effect::Platform(PlatformTask::HomeLabCronToggle(line))
             }
+        })
+    }
+
+    fn select_navidrome_row(&mut self, m: &mut AppModel, key: &str) -> Option<Effect> {
+        Some(match key {
+            "homelab_navidrome" => {
+                Self::go(m, Screen::HomeLab, pages::HOMELAB_NAVIDROME);
+                Effect::Platform(PlatformTask::HomeLabNavidromeStatus)
+            }
+            "nav_refresh" => Effect::Platform(PlatformTask::HomeLabNavidromeStatus),
+            "nav_sync_now" => Effect::Platform(PlatformTask::HomeLabNavidromePlan),
+            "nav_cancel" => Effect::Platform(PlatformTask::HomeLabNavidromeCancel),
+            "nav_sync_normal" => {
+                Self::go(m, Screen::HomeLab, pages::HOMELAB_NAVIDROME);
+                Effect::Platform(PlatformTask::HomeLabNavidromeSync("normal"))
+            }
+            "nav_sync_allow_once" => {
+                Self::go(m, Screen::HomeLab, pages::HOMELAB_NAVIDROME);
+                Effect::Platform(PlatformTask::HomeLabNavidromeSync("allow_once"))
+            }
+            "nav_sync_enable_auto" => {
+                Self::go(m, Screen::HomeLab, pages::HOMELAB_NAVIDROME);
+                Effect::Platform(PlatformTask::HomeLabNavidromeSync("enable_auto"))
+            }
+            "nav_force_warn" => {
+                Self::go(m, Screen::HomeLab, pages::HOMELAB_NAVIDROME_FORCE_WARN);
+                Effect::None
+            }
+            "nav_sync_force" => {
+                Self::go(m, Screen::HomeLab, pages::HOMELAB_NAVIDROME);
+                Effect::Platform(PlatformTask::HomeLabNavidromeSync("force_aggressive"))
+            }
+            "nav_auto_charge" => {
+                let next = if m.platform.homelab.navidrome.auto_sync_on_charge {
+                    "false"
+                } else {
+                    "true"
+                };
+                Effect::Platform(PlatformTask::HomeLabNavidromeSet(
+                    "auto_sync_on_charge",
+                    next,
+                ))
+            }
+            "nav_auto_evict" => {
+                let next = if m.platform.homelab.navidrome.auto_downgrade_evict {
+                    "false"
+                } else {
+                    "true"
+                };
+                Effect::Platform(PlatformTask::HomeLabNavidromeSet(
+                    "auto_downgrade_evict",
+                    next,
+                ))
+            }
+            "nav_scrobble" => {
+                let next = if m.platform.homelab.navidrome.scrobble_enabled {
+                    "false"
+                } else {
+                    "true"
+                };
+                Effect::Platform(PlatformTask::HomeLabNavidromeSet("scrobble_enabled", next))
+            }
+            "nav_star_sync" => {
+                let next = if m.platform.homelab.navidrome.star_sync_enabled {
+                    "false"
+                } else {
+                    "true"
+                };
+                Effect::Platform(PlatformTask::HomeLabNavidromeSet("star_sync_enabled", next))
+            }
+            "nav_tier1_pct" => {
+                let next = match m.platform.homelab.navidrome.tier1_percent {
+                    20 => "30",
+                    30 => "40",
+                    40 => "50",
+                    50 => "60",
+                    60 => "70",
+                    70 => "80",
+                    _ => "20",
+                };
+                Effect::Platform(PlatformTask::HomeLabNavidromeSet("tier1_percent", next))
+            }
+            "nav_tier2_qual" => {
+                let next = match m.platform.homelab.navidrome.tier2_quality.as_str() {
+                    "opus_192" => "opus_160",
+                    "opus_160" => "opus_128",
+                    "opus_128" => "aac_256",
+                    _ => "opus_192",
+                };
+                Effect::Platform(PlatformTask::HomeLabNavidromeSet("tier2_quality", next))
+            }
+            _ => return None,
         })
     }
 }

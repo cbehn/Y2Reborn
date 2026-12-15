@@ -848,6 +848,16 @@ pub enum PlatformTask {
     HomeLabSshClearKeys,
     /// Start the one-time SSH key pairing HTTP server.
     HomeLabSshPairStart,
+    /// Query Navidrome two-tier sync status, budget, and live hours estimate.
+    HomeLabNavidromeStatus,
+    /// Update a Navidrome setting (`(key, value)`).
+    HomeLabNavidromeSet(&'static str, &'static str),
+    /// Run a pre-flight Navidrome sync plan without modifying files.
+    HomeLabNavidromePlan,
+    /// Start a background Navidrome sync (`"normal"`, `"allow_once"`, `"enable_auto"`, `"force_aggressive"`).
+    HomeLabNavidromeSync(&'static str),
+    /// Cancel an active background Navidrome sync.
+    HomeLabNavidromeCancel,
 }
 
 impl PlatformTask {

@@ -491,6 +491,8 @@ impl Runtime {
         use reborn_core::{Action, PlatformTask, Screen};
         use reborn_platform::homelab::HomeLabReply;
         let mut start_ssh_pair = false;
+        let mut start_navidrome_sync = false;
+        let mut open_navidrome_prompt = false;
         {
             let p = &mut self.model.platform;
             match outcome {
@@ -566,6 +568,22 @@ impl Runtime {
                     }
                     start_ssh_pair = auto_pair;
                 }
+                Ok(HomeLabReply::Navidrome(nv)) => {
+                    if task == PlatformTask::HomeLabNavidromePlan {
+                        if nv.plan.failure_state == "none" {
+                            start_navidrome_sync = true;
+                        } else {
+                            open_navidrome_prompt = true;
+                        }
+                    } else if task == PlatformTask::HomeLabNavidromeCancel {
+                        self.ui.flash("Navidrome sync cancelled");
+                    } else if matches!(task, PlatformTask::HomeLabNavidromeSync(_)) {
+                        self.ui.flash("Navidrome sync started");
+                    }
+                    p.homelab.navidrome = *nv;
+                    p.homelab.navidrome_observed = true;
+                    p.failure = None;
+                }
                 Err(error) => {
                     p.failure = Some(error.clone());
                     if task == PlatformTask::HomeLabTailscaleLogin
@@ -581,6 +599,15 @@ impl Runtime {
         if start_ssh_pair {
             self.ui.open_homelab_page(&mut self.model, "ssh_qr");
             if let Err(error) = self.effect(Effect::Platform(PlatformTask::HomeLabSshPairStart)) {
+                self.ui.flash(error);
+            }
+        } else if open_navidrome_prompt {
+            self.ui
+                .open_homelab_page(&mut self.model, "navidrome_prompt");
+        } else if start_navidrome_sync {
+            if let Err(error) = self.effect(Effect::Platform(PlatformTask::HomeLabNavidromeSync(
+                "normal",
+            ))) {
                 self.ui.flash(error);
             }
         }

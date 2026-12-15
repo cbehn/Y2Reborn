@@ -976,6 +976,90 @@ pub struct SshStatus {
     pub message: String,
 }
 
+/// MicroSD storage budget breakdown reported by `y2-companion navidrome status`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NavidromeBudget {
+    pub sd_mounted: bool,
+    pub total_bytes: u64,
+    pub free_bytes: u64,
+    pub gift_bytes: u64,
+    pub buffer_bytes: u64,
+    pub podcasts_bytes: u64,
+    pub music_pool_bytes: u64,
+    pub tier1_target_bytes: u64,
+    pub tier2_target_bytes: u64,
+    pub current_music_bytes: u64,
+    pub current_tier1_bytes: u64,
+    pub current_tier2_bytes: u64,
+}
+
+/// Live Navidrome sync progress from `/run/y2/navidrome-sync.json`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NavidromeProgress {
+    pub state: String,
+    pub phase: String,
+    pub current: usize,
+    pub total: usize,
+    pub bytes_done: u64,
+    pub bytes_total: u64,
+    pub current_track: String,
+    pub message: String,
+}
+
+/// Summary of the most recent Navidrome sync run.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NavidromeLastSync {
+    pub timestamp: String,
+    pub ok: bool,
+    pub failure_state: String,
+    pub message: String,
+    pub added: usize,
+    pub upgraded: usize,
+    pub downgraded: usize,
+    pub evicted: usize,
+    pub deleted: usize,
+    pub skipped: usize,
+    pub bytes_downloaded: u64,
+    pub notice: String,
+}
+
+/// Pre-flight Navidrome sync plan and failure classification.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NavidromePlan {
+    pub failure_state: String,
+    pub message: String,
+    pub add: usize,
+    pub upgrade: usize,
+    pub downgrade: usize,
+    pub evict: usize,
+    pub delete: usize,
+    pub bytes_to_download: u64,
+    pub forced_can_fit: bool,
+}
+
+/// Combined Navidrome sync status, settings, budget, and plan.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NavidromeStatus {
+    pub configured: bool,
+    pub url: String,
+    pub username: String,
+    pub tailscale_connected: bool,
+    pub auto_sync_on_charge: bool,
+    pub auto_downgrade_evict: bool,
+    pub scrobble_enabled: bool,
+    pub star_sync_enabled: bool,
+    pub tier1_percent: u8,
+    pub tier2_quality: String,
+    pub tier2_quality_label: String,
+    pub tier2_est_hours: u64,
+    pub tracked_count: usize,
+    pub budget: NavidromeBudget,
+    pub progress: NavidromeProgress,
+    pub last_sync: NavidromeLastSync,
+    pub notice: String,
+    pub plan: NavidromePlan,
+}
+
 /// Presented Home Lab state owned by `PlatformState`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HomeLabState {
@@ -987,4 +1071,6 @@ pub struct HomeLabState {
     pub tailscale: TailscaleStatus,
     pub ssh_observed: bool,
     pub ssh: SshStatus,
+    pub navidrome_observed: bool,
+    pub navidrome: NavidromeStatus,
 }

@@ -235,6 +235,42 @@ impl Runtime {
                 json!({"error": e.to_string()}),
             );
         }
+        self.queue_navidrome_scrobble(&track);
+    }
+
+    fn queue_navidrome_scrobble(&mut self, track: &reborn_core::Track) {
+        let dir = Path::new("/data/navidrome");
+        if !dir.is_dir() {
+            return;
+        }
+        let now_ms = self
+            .trusted_unix()
+            .filter(|&t| t > 0)
+            .map(|t| (t as u64) * 1000)
+            .unwrap_or_else(|| {
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as u64)
+                    .unwrap_or(0)
+            });
+        let line = json!({
+            "track_id": "",
+            "path": track.path.to_string_lossy(),
+            "artist": track.artist,
+            "album": track.album,
+            "title": track.title,
+            "duration": track.duration_ms / 1000,
+            "mbid": "",
+            "played_epoch_ms": now_ms,
+        });
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join("scrobbles.jsonl"))
+        {
+            use std::io::Write;
+            let _ = writeln!(file, "{line}");
+        }
     }
     fn keep_scrobble(&mut self, scrobble: &Scrobble) {
         if self.model.settings.scrobble_log {
