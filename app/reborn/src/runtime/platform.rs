@@ -450,57 +450,7 @@ impl Runtime {
                 if p.busy == Some(task) {
                     p.busy = None;
                 }
-                match outcome {
-                    Ok(reborn_platform::homelab::HomeLabReply::Status(st)) => {
-                        p.homelab.status = *st;
-                        p.homelab.observed = true;
-                        p.failure = None;
-                    }
-                    Ok(reborn_platform::homelab::HomeLabReply::TravelMode(on)) => {
-                        p.homelab.status.travel_mode = on;
-                        p.failure = None;
-                        self.ui.flash(if on {
-                            "Travel Mode On"
-                        } else {
-                            "Travel Mode Off"
-                        });
-                    }
-                    Ok(reborn_platform::homelab::HomeLabReply::CronJobs(jobs)) => {
-                        p.homelab.cron_jobs = jobs;
-                        p.failure = None;
-                    }
-                    Ok(reborn_platform::homelab::HomeLabReply::CronToggled(job)) => {
-                        if let Some(existing) =
-                            p.homelab.cron_jobs.iter_mut().find(|j| j.line == job.line)
-                        {
-                            *existing = job.clone();
-                        }
-                        p.failure = None;
-                        self.ui.flash(format!(
-                            "{}: {}",
-                            job.label,
-                            if job.enabled { "On" } else { "Off" }
-                        ));
-                    }
-                    Ok(reborn_platform::homelab::HomeLabReply::CronRan {
-                        ok, exit_code, ..
-                    }) => {
-                        p.failure = None;
-                        self.ui.flash(if ok {
-                            "Cron job finished".into()
-                        } else {
-                            format!("Cron job failed (exit {exit_code})")
-                        });
-                    }
-                    Ok(reborn_platform::homelab::HomeLabReply::Setup(session)) => {
-                        p.homelab.setup = (session.state != "cancelled").then_some(session);
-                        p.failure = None;
-                    }
-                    Err(error) => {
-                        self.ui.flash(error.clone());
-                        p.failure = Some(error);
-                    }
-                }
+                self.handle_homelab_reply(task, outcome);
             }
         }
         if restart_after_setup {
@@ -531,5 +481,102 @@ impl Runtime {
             }
         }
         self.dirty.mark_render();
+    }
+
+    fn handle_homelab_reply(
+        &mut self,
+        task: reborn_core::PlatformTask,
+        outcome: Result<reborn_platform::homelab::HomeLabReply, String>,
+    ) {
+        use reborn_core::{Action, PlatformTask, Screen};
+        use reborn_platform::homelab::HomeLabReply;
+        let mut start_ssh_pair = false;
+        {
+            let p = &mut self.model.platform;
+            match outcome {
+                Ok(HomeLabReply::Status(st)) => {
+                    p.homelab.status = *st;
+                    p.homelab.observed = true;
+                    p.failure = None;
+                }
+                Ok(HomeLabReply::TravelMode(on)) => {
+                    p.homelab.status.travel_mode = on;
+                    p.failure = None;
+                    self.ui.flash(if on {
+                        "Travel Mode On"
+                    } else {
+                        "Travel Mode Off"
+                    });
+                }
+                Ok(HomeLabReply::CronJobs(jobs)) => {
+                    p.homelab.cron_jobs = jobs;
+                    p.failure = None;
+                }
+                Ok(HomeLabReply::CronToggled(job)) => {
+                    if let Some(existing) =
+                        p.homelab.cron_jobs.iter_mut().find(|j| j.line == job.line)
+                    {
+                        *existing = job.clone();
+                    }
+                    p.failure = None;
+                    self.ui.flash(format!(
+                        "{}: {}",
+                        job.label,
+                        if job.enabled { "On" } else { "Off" }
+                    ));
+                }
+                Ok(HomeLabReply::CronRan { ok, exit_code, .. }) => {
+                    p.failure = None;
+                    self.ui.flash(if ok {
+                        "Cron job finished".into()
+                    } else {
+                        format!("Cron job failed (exit {exit_code})")
+                    });
+                }
+                Ok(HomeLabReply::Setup(session)) => {
+                    p.homelab.setup = (session.state != "cancelled").then_some(session);
+                    p.failure = None;
+                }
+                Ok(HomeLabReply::Tailscale(ts)) => {
+                    p.homelab.status.tailscale_installed = ts.installed;
+                    p.homelab.status.tailscale_connected = ts.connected;
+                    p.homelab.status.tailscale_ip = ts.ip.clone();
+                    let just_connected = ts.connected
+                        && self.model.screen == Screen::HomeLab
+                        && self.model.navigation.filter == "tailscale_qr";
+                    p.homelab.tailscale = ts;
+                    p.homelab.tailscale_observed = true;
+                    p.failure = None;
+                    if just_connected {
+                        let _ = self.ui.model_action(&mut self.model, Action::Back);
+                        self.ui.flash("Tailscale Connected");
+                    }
+                }
+                Ok(HomeLabReply::Ssh(ssh)) => {
+                    let auto_pair = task == PlatformTask::HomeLabSshEnable
+                        && ssh.running
+                        && ssh.authorized_keys == 0
+                        && self.model.screen == Screen::HomeLab
+                        && self.model.navigation.filter == "ssh";
+                    p.homelab.ssh = ssh;
+                    p.homelab.ssh_observed = true;
+                    p.failure = None;
+                    if task == PlatformTask::HomeLabSshClearKeys {
+                        self.ui.flash("Authorized SSH keys cleared");
+                    }
+                    start_ssh_pair = auto_pair;
+                }
+                Err(error) => {
+                    self.ui.flash(error.clone());
+                    p.failure = Some(error);
+                }
+            }
+        }
+        if start_ssh_pair {
+            self.ui.open_homelab_page(&mut self.model, "ssh_qr");
+            if let Err(error) = self.effect(Effect::Platform(PlatformTask::HomeLabSshPairStart)) {
+                self.ui.flash(error);
+            }
+        }
     }
 }

@@ -1,6 +1,8 @@
 //! Typed Y2Allen Home Lab IPC parsers, setup session reader, and `/data/system/timezone` bridge.
 
-use reborn_core::platform::{CronJob, HomeLabStatus, ServiceReach, SetupSession};
+use reborn_core::platform::{
+    CronJob, HomeLabStatus, ServiceReach, SetupSession, SshStatus, TailscaleStatus,
+};
 use serde::Deserialize;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -23,6 +25,8 @@ pub enum HomeLabReply {
         duration_ms: u64,
     },
     Setup(SetupSession),
+    Tailscale(TailscaleStatus),
+    Ssh(SshStatus),
 }
 
 /// Read persisted IANA timezone from `/data/system/timezone` if present and non-empty.
@@ -192,6 +196,38 @@ struct SetupDto {
     encrypted: bool,
     attempts_remaining: u8,
     message: String,
+    host_fingerprint: String,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct TailscaleStatusDto {
+    installed: bool,
+    daemon_running: bool,
+    enabled: bool,
+    state: String,
+    connected: bool,
+    ip: String,
+    hostname: String,
+    tailnet: String,
+    user: String,
+    auth_url: String,
+    message: String,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct SshStatusDto {
+    running: bool,
+    tailscale_ip: String,
+    lan_ip: String,
+    authorized_keys: usize,
+    active_sessions: usize,
+    auto_off_enabled: bool,
+    auto_off_minutes: u64,
+    idle_remaining_secs: u64,
+    host_fingerprint: String,
+    message: String,
 }
 
 impl SetupDto {
@@ -205,6 +241,42 @@ impl SetupDto {
             transport: self.transport,
             encrypted: self.encrypted,
             attempts_remaining: self.attempts_remaining,
+            message: self.message,
+            host_fingerprint: self.host_fingerprint,
+        }
+    }
+}
+
+impl TailscaleStatusDto {
+    fn into_core(self) -> TailscaleStatus {
+        TailscaleStatus {
+            installed: self.installed,
+            daemon_running: self.daemon_running,
+            enabled: self.enabled,
+            state: self.state,
+            connected: self.connected,
+            ip: self.ip,
+            hostname: self.hostname,
+            tailnet: self.tailnet,
+            user: self.user,
+            auth_url: self.auth_url,
+            message: self.message,
+        }
+    }
+}
+
+impl SshStatusDto {
+    fn into_core(self) -> SshStatus {
+        SshStatus {
+            running: self.running,
+            tailscale_ip: self.tailscale_ip,
+            lan_ip: self.lan_ip,
+            authorized_keys: self.authorized_keys,
+            active_sessions: self.active_sessions,
+            auto_off_enabled: self.auto_off_enabled,
+            auto_off_minutes: self.auto_off_minutes,
+            idle_remaining_secs: self.idle_remaining_secs,
+            host_fingerprint: self.host_fingerprint,
             message: self.message,
         }
     }
@@ -288,6 +360,16 @@ pub fn parse_setup(value: serde_json::Value) -> Result<SetupSession, String> {
     Ok(dto.into_core())
 }
 
+pub fn parse_tailscale(value: serde_json::Value) -> Result<TailscaleStatus, String> {
+    let dto: TailscaleStatusDto = serde_json::from_value(value).map_err(|e| e.to_string())?;
+    Ok(dto.into_core())
+}
+
+pub fn parse_ssh(value: serde_json::Value) -> Result<SshStatus, String> {
+    let dto: SshStatusDto = serde_json::from_value(value).map_err(|e| e.to_string())?;
+    Ok(dto.into_core())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -341,5 +423,29 @@ mod tests {
         assert_eq!(parsed.wifi_ssid, "Home");
         assert!(parsed.tailscale_connected);
         assert_eq!(parsed.subwave_stations, 2);
+
+        let ts = parse_tailscale(serde_json::json!({
+            "installed": true,
+            "daemon_running": true,
+            "enabled": true,
+            "state": "NeedsLogin",
+            "auth_url": "https://login.tailscale.com/a/abc"
+        }))
+        .unwrap();
+        assert_eq!(ts.state, "NeedsLogin");
+        assert_eq!(ts.auth_url, "https://login.tailscale.com/a/abc");
+
+        let ssh = parse_ssh(serde_json::json!({
+            "running": true,
+            "tailscale_ip": "100.64.0.2",
+            "authorized_keys": 2,
+            "auto_off_enabled": true,
+            "auto_off_minutes": 30,
+            "host_fingerprint": "sha256!! xyz"
+        }))
+        .unwrap();
+        assert!(ssh.running);
+        assert_eq!(ssh.authorized_keys, 2);
+        assert_eq!(ssh.host_fingerprint, "sha256!! xyz");
     }
 }

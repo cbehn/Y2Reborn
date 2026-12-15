@@ -31,6 +31,17 @@ const HELP: &[Help] = &[
         "",
     ),
     help(
+        "homelab_tailscale",
+        "Connect securely to your home lab over Tailscale with QR sign-in.",
+        "Joins your tailnet via on-screen QR login. State persists across firmware updates.",
+    ),
+    help(
+        "homelab_ssh",
+        "Toggle key-only SSH access over Tailscale or Wi-Fi with one-time QR pairing.",
+        "SSH is off by default and rejects passwords. \
+         Pair a public key via QR and optionally auto-off when idle.",
+    ),
+    help(
         "audio",
         "The equalizer, the volume, what plays between songs and where.",
         "",
@@ -89,6 +100,64 @@ const HELP: &[Help] = &[
         "Scan a QR code from your phone to configure Home Lab services.",
         "Starts a short-lived local setup page (Tailscale-first) \
          to configure Navidrome, Radio, and Podcasts.",
+    ),
+    // ---------------------------------------------------------------- Tailscale & SSH
+    help(
+        "ts_toggle",
+        "Turn the Tailscale tunnel On or Off while keeping your login.",
+        "Runs tailscaled on /dev/net/tun with persistent identity under /data/tailscale.",
+    ),
+    help(
+        "ts_login",
+        "Display a QR code to join your tailnet from your phone.",
+        "Enroll untagged under your own admin account so tailnet ACLs \
+         permit homelab and SSH access.",
+    ),
+    help(
+        "ts_logout",
+        "Sign out of Tailscale and clear this device's node keys.",
+        "",
+    ),
+    help(
+        "ts_refresh",
+        "Refresh live Tailscale daemon and tailnet connection status.",
+        "",
+    ),
+    help(
+        "ts_qr_cancel",
+        "Cancel Tailscale sign-in and return to Tailscale settings.",
+        "",
+    ),
+    help(
+        "ssh_toggle",
+        "Start or stop key-only SSH on Tailscale and Wi-Fi (port 22).",
+        "Password logins are permanently disabled. Active SSH sessions keep the player awake.",
+    ),
+    help(
+        "ssh_auto_off",
+        "Automatically stop SSH after no sessions are active for this long.",
+        "Cycles between 15 min, 30 min, 60 min, and Off.",
+    ),
+    help(
+        "ssh_pair_qr",
+        "Open a one-time QR code and 6-char pairing page to authorize an SSH key.",
+        "Binds port 8421 (Tailscale-first), enforces a 5-attempt lockout, \
+         and closes after one key is saved.",
+    ),
+    help(
+        "ssh_clear_keys",
+        "Remove all authorized public keys from /data/ssh/authorized_keys.d/authorized_keys.",
+        "",
+    ),
+    help(
+        "ssh_refresh",
+        "Refresh live network SSH status, active session count, and host fingerprint.",
+        "",
+    ),
+    help(
+        "ssh_qr_close",
+        "Close the pairing server and return to SSH settings.",
+        "",
     ),
     // ------------------------------------------------------------------ Bluetooth
     help(

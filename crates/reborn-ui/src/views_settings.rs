@@ -53,6 +53,12 @@ pub fn screen(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interacti
         Screen::HomeLab if m.navigation.filter == pages::HOMELAB_SETUP => {
             homelab_setup_code(c, m, &page, focus, interactive)
         }
+        Screen::HomeLab if m.navigation.filter == pages::HOMELAB_TAILSCALE_QR => {
+            tailscale_qr_code(c, m, &page, focus, interactive)
+        }
+        Screen::HomeLab if m.navigation.filter == pages::HOMELAB_SSH_QR => {
+            ssh_pair_code(c, m, &page, focus, interactive)
+        }
         Screen::Customize if m.navigation.filter == crate::fast_scrolling::FAST_SCROLLING => {
             crate::fast_scrolling::draw(c, ui, m, &page, focus, interactive)
         }
@@ -187,6 +193,100 @@ fn homelab_setup_code(c: &mut Canvas, m: &AppModel, page: &Page, focus: usize, i
         code,
         208.,
         "Home Lab Setup",
+        &text,
+        page,
+        interactive && focus == 0,
+    );
+}
+
+/// Tailscale QR login: QR code on the left, instructions and status on the right.
+fn tailscale_qr_code(c: &mut Canvas, m: &AppModel, page: &Page, focus: usize, interactive: bool) {
+    let ts = &m.platform.homelab.tailscale;
+    if ts.auth_url.is_empty() {
+        let text = [
+            ("Starting Tailscale login…", Face::R13, color::MUTED),
+            ("Waiting for sign-in URL.", Face::R13, color::MUTED),
+        ];
+        code_page(
+            c,
+            None,
+            208.,
+            "Tailscale Sign In",
+            &text,
+            page,
+            interactive && focus == 0,
+        );
+        return;
+    }
+    let short_url = ts.auth_url.trim_start_matches("https://");
+    let text = [
+        ("Scan with your phone to sign in", Face::R13, color::TEXT),
+        (short_url, Face::R13, color::MUTED),
+        ("Enroll untagged under your", Face::R13, color::MUTED),
+        ("admin account for ACL access.", Face::R13, color::MUTED),
+        (ts.message.as_str(), Face::R13, color::ACCENT),
+    ];
+    let code = crate::qr::encode(ts.auth_url.as_bytes());
+    code_page(
+        c,
+        code,
+        208.,
+        "Tailscale Sign In",
+        &text,
+        page,
+        interactive && focus == 0,
+    );
+}
+
+/// SSH Key Pairing: QR code on the left, short URL, 6-char code & host fingerprint on the right.
+fn ssh_pair_code(c: &mut Canvas, m: &AppModel, page: &Page, focus: usize, interactive: bool) {
+    let Some(session) = m
+        .platform
+        .homelab
+        .setup
+        .as_ref()
+        .filter(|s| s.mode == "ssh" && !s.url.is_empty())
+    else {
+        let text = [
+            ("Starting SSH pairing server…", Face::R13, color::MUTED),
+            ("Connect Wi-Fi or Tailscale first.", Face::R13, color::MUTED),
+        ];
+        code_page(
+            c,
+            None,
+            208.,
+            "SSH Key Pairing",
+            &text,
+            page,
+            interactive && focus == 0,
+        );
+        return;
+    };
+    let short = session.short_url.trim_start_matches("http://");
+    let transport = if session.encrypted {
+        ("Tailscale · Encrypted", color::SUCCESS)
+    } else {
+        ("Local Wi-Fi (unencrypted)", color::WARNING)
+    };
+    let fp = if session.host_fingerprint.is_empty() {
+        "Paste OpenSSH public key"
+    } else {
+        session.host_fingerprint.as_str()
+    };
+    let text = [
+        ("Scan or open to paste SSH key", Face::R13, color::MUTED),
+        (short, Face::S17, color::TEXT),
+        (transport.0, Face::R13, transport.1),
+        ("Pairing code:", Face::R13, color::MUTED),
+        (session.code.as_str(), Face::S25, color::ACCENT),
+        (fp, Face::R13, color::MUTED),
+    ];
+    let code = crate::qr::encode(session.url.as_bytes());
+    code_page(
+        c,
+        code,
+        208.,
+        "SSH Key Pairing",
         &text,
         page,
         interactive && focus == 0,

@@ -561,7 +561,7 @@ pub(crate) fn run() -> Result<(), String> {
         zone_in_flight,
         download_poll,
         setup_poll: Instant::now(),
-        setup_qr_active: false,
+        setup_qr_filter: None,
         setup_saved_brightness: None,
         last_platform_screen,
         auto_output,
@@ -851,7 +851,7 @@ pub(crate) struct MainLoop {
     zone_in_flight: bool,
     download_poll: Instant,
     setup_poll: Instant,
-    setup_qr_active: bool,
+    setup_qr_filter: Option<&'static str>,
     setup_saved_brightness: Option<u8>,
     last_platform_screen: Screen,
     auto_output: AutoOutput,
@@ -1217,37 +1217,62 @@ impl MainLoop {
     }
 
     fn poll_homelab_setup(&mut self, rt: &mut Runtime) {
-        let active = rt.model.screen == Screen::HomeLab && rt.model.navigation.filter == "setup";
-        if active && !self.setup_qr_active {
-            self.setup_qr_active = true;
-            if rt.model.platform.brightness_available {
-                let current = rt.model.effective_brightness();
-                if current < 80 {
-                    self.setup_saved_brightness = Some(current);
-                    let _ = power::set_brightness(80);
-                }
+        let current_qr = if rt.model.screen == Screen::HomeLab {
+            match rt.model.navigation.filter.as_str() {
+                "setup" => Some("setup"),
+                "ssh_qr" => Some("ssh_qr"),
+                "tailscale_qr" => Some("tailscale_qr"),
+                _ => None,
             }
-        } else if !active && self.setup_qr_active {
-            self.setup_qr_active = false;
-            if let Some(prev) = self.setup_saved_brightness.take() {
-                if rt.model.platform.brightness_available {
-                    let _ = power::set_brightness(prev);
+        } else {
+            None
+        };
+
+        if current_qr != self.setup_qr_filter {
+            if matches!(self.setup_qr_filter, Some("setup" | "ssh_qr")) {
+                let running = rt
+                    .model
+                    .platform
+                    .homelab
+                    .setup
+                    .as_ref()
+                    .is_some_and(|s| matches!(s.state.as_str(), "listening" | "starting"));
+                if running {
+                    let _ = rt.effect(Effect::Platform(
+                        reborn_core::PlatformTask::HomeLabSetupStop,
+                    ));
                 }
-            }
-            let running = rt
-                .model
-                .platform
-                .homelab
-                .setup
-                .as_ref()
-                .is_some_and(|s| matches!(s.state.as_str(), "listening" | "starting"));
-            if running {
+            } else if self.setup_qr_filter == Some("tailscale_qr")
+                && !rt.model.platform.homelab.tailscale.connected
+            {
                 let _ = rt.effect(Effect::Platform(
-                    reborn_core::PlatformTask::HomeLabSetupStop,
+                    reborn_core::PlatformTask::HomeLabTailscaleCancel,
                 ));
             }
+
+            if current_qr.is_some() && self.setup_qr_filter.is_none() {
+                if rt.model.platform.brightness_available {
+                    let current = rt.model.effective_brightness();
+                    if current < 80 {
+                        self.setup_saved_brightness = Some(current);
+                        let _ = power::set_brightness(80);
+                    }
+                }
+            } else if current_qr.is_none() {
+                if let Some(prev) = self.setup_saved_brightness.take() {
+                    if rt.model.platform.brightness_available {
+                        let _ = power::set_brightness(prev);
+                    }
+                }
+            }
+            self.setup_qr_filter = current_qr;
         }
-        if active && !rt.model.screen_off && self.setup_poll.elapsed() >= Duration::from_millis(500)
+
+        if rt.model.screen_off {
+            return;
+        }
+        if matches!(current_qr, Some("setup" | "ssh_qr"))
+            && self.setup_poll.elapsed() >= Duration::from_millis(500)
         {
             self.setup_poll = Instant::now();
             if let Some(live) = reborn_platform::homelab::read_setup_session() {
@@ -1259,11 +1284,16 @@ impl MainLoop {
                     .as_ref()
                     .map(|s| s.state.as_str())
                     .unwrap_or("");
+                let just_saved = live.state == "saved" && prev_state != "saved";
                 if live.state != prev_state {
                     match live.state.as_str() {
-                        "saved" => rt.ui.flash("Home Lab configuration saved"),
+                        "saved" => rt.ui.flash(if current_qr == Some("ssh_qr") {
+                            "SSH key authorized"
+                        } else {
+                            "Home Lab configuration saved"
+                        }),
                         "locked_out" => rt.ui.flash("Setup locked out after 5 bad tries"),
-                        "timeout" => rt.ui.flash("Home Lab setup timed out"),
+                        "timeout" => rt.ui.flash("Setup timed out"),
                         _ => {}
                     }
                 }
@@ -1271,7 +1301,21 @@ impl MainLoop {
                     rt.model.platform.homelab.setup = Some(live);
                     rt.dirty.mark_render();
                 }
+                if just_saved && current_qr == Some("ssh_qr") {
+                    let _ = rt.ui.model_action(&mut rt.model, reborn_core::Action::Back);
+                    let _ = rt.effect(Effect::Platform(
+                        reborn_core::PlatformTask::HomeLabSshStatus,
+                    ));
+                }
             }
+        } else if current_qr == Some("tailscale_qr")
+            && rt.model.platform.busy.is_none()
+            && self.setup_poll.elapsed() >= Duration::from_secs(2)
+        {
+            self.setup_poll = Instant::now();
+            let _ = rt.effect(Effect::Platform(
+                reborn_core::PlatformTask::HomeLabTailscaleStatus,
+            ));
         }
     }
 

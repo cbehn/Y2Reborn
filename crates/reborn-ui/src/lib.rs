@@ -841,8 +841,13 @@ fn confirm_action(name: &str) -> Option<ConfirmAction> {
 /// storage and repairing the SD card (it may shorten damaged files) are red.
 pub(crate) fn confirm_is_danger(action: ConfirmAction) -> bool {
     !matches!(action, ConfirmAction::Platform(task)
-        if !matches!(task, PlatformTask::InternalStorageSetup | PlatformTask::SdRepair))
-        && action != ConfirmAction::KeepButtons
+    if !matches!(
+        task,
+        PlatformTask::InternalStorageSetup
+            | PlatformTask::SdRepair
+            | PlatformTask::HomeLabSshClearKeys
+            | PlatformTask::HomeLabTailscaleLogout
+    )) && action != ConfirmAction::KeepButtons
 }
 
 fn confirm_label(action: ConfirmAction) -> &'static str {
@@ -864,6 +869,8 @@ fn confirm_label(action: ConfirmAction) -> &'static str {
         ConfirmAction::Platform(PlatformTask::InternalStorageSetup) => "Set Up Now",
         ConfirmAction::Platform(PlatformTask::SdRepair) => "Repair",
         ConfirmAction::Platform(PlatformTask::ReportNewId) => "New ID",
+        ConfirmAction::Platform(PlatformTask::HomeLabSshClearKeys) => "Clear Keys",
+        ConfirmAction::Platform(PlatformTask::HomeLabTailscaleLogout) => "Log Out",
         ConfirmAction::ReportsQuestion => "Send Reports",
         ConfirmAction::LoudVolume => "Raise Volume",
         ConfirmAction::KeepButtons => "Keep",
@@ -938,6 +945,16 @@ fn confirm_copy(action: ConfirmAction) -> (&'static str, &'static str) {
         ConfirmAction::Platform(PlatformTask::ReportNewId) => (
             "Make a New Install ID?",
             "Reports from now on can't be linked to the ones this player sent before.",
+        ),
+        ConfirmAction::Platform(PlatformTask::HomeLabSshClearKeys) => (
+            "Clear Authorized SSH Keys?",
+            "Removes all saved public keys from /data/ssh/authorized_keys.d/authorized_keys. \
+             Pair a new key to connect again.",
+        ),
+        ConfirmAction::Platform(PlatformTask::HomeLabTailscaleLogout) => (
+            "Log Out of Tailscale?",
+            "Clears this player's Tailscale node identity. \
+             Scan the sign-in QR code again to rejoin your tailnet.",
         ),
         ConfirmAction::ReportsQuestion => (
             "Help Improve Y2Linux?",

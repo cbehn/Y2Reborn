@@ -312,10 +312,25 @@ fn execute(task: PlatformTask) -> Reply {
                     .map_err(|e| clock_error(&e)),
             )
         }
-        HomeLabRefresh(_) | HomeLabTravelMode(_) | HomeLabCronList | HomeLabCronToggle(_)
-        | HomeLabCronRun(_) | HomeLabSetupStart | HomeLabSetupStop => {
-            return Reply::HomeLab(task, execute_homelab(task))
-        }
+        HomeLabRefresh(_)
+        | HomeLabTravelMode(_)
+        | HomeLabCronList
+        | HomeLabCronToggle(_)
+        | HomeLabCronRun(_)
+        | HomeLabSetupStart
+        | HomeLabSetupStop
+        | HomeLabTailscaleStatus
+        | HomeLabTailscaleEnable
+        | HomeLabTailscaleDisable
+        | HomeLabTailscaleLogin
+        | HomeLabTailscaleCancel
+        | HomeLabTailscaleLogout
+        | HomeLabSshStatus
+        | HomeLabSshEnable
+        | HomeLabSshDisable
+        | HomeLabSshAutoOff(_)
+        | HomeLabSshClearKeys
+        | HomeLabSshPairStart => return Reply::HomeLab(task, execute_homelab(task)),
     };
     Reply::Operation(
         task,
@@ -368,11 +383,57 @@ fn execute_homelab(task: PlatformTask) -> Result<crate::homelab::HomeLabReply, S
         HomeLabSetupStart => call(&["homelab", "setup", "start", "homelab"], 10)
             .and_then(homelab::parse_setup)
             .map(HomeLabReply::Setup),
+        HomeLabSshPairStart => call(&["homelab", "setup", "start", "ssh"], 10)
+            .and_then(homelab::parse_setup)
+            .map(HomeLabReply::Setup),
         HomeLabSetupStop => call(&["homelab", "setup", "stop"], 10)
             .and_then(homelab::parse_setup)
             .map(HomeLabReply::Setup),
+        HomeLabTailscaleStatus
+        | HomeLabTailscaleEnable
+        | HomeLabTailscaleDisable
+        | HomeLabTailscaleLogin
+        | HomeLabTailscaleCancel
+        | HomeLabTailscaleLogout => execute_homelab_tailscale(task),
+        HomeLabSshStatus | HomeLabSshEnable | HomeLabSshDisable | HomeLabSshAutoOff(_)
+        | HomeLabSshClearKeys => execute_homelab_ssh(task),
         _ => Err("not_a_homelab_task".into()),
     }
+}
+
+fn execute_homelab_tailscale(task: PlatformTask) -> Result<crate::homelab::HomeLabReply, String> {
+    use crate::homelab::{self, HomeLabReply};
+    use PlatformTask::*;
+    let (action, timeout) = match task {
+        HomeLabTailscaleStatus => ("status", 10),
+        HomeLabTailscaleEnable => ("enable", 20),
+        HomeLabTailscaleDisable => ("disable", 10),
+        HomeLabTailscaleLogin => ("login", 20),
+        HomeLabTailscaleCancel => ("cancel", 10),
+        HomeLabTailscaleLogout => ("logout", 20),
+        _ => return Err("not_a_tailscale_task".into()),
+    };
+    call(&["homelab", "tailscale", action], timeout)
+        .and_then(homelab::parse_tailscale)
+        .map(HomeLabReply::Tailscale)
+}
+
+fn execute_homelab_ssh(task: PlatformTask) -> Result<crate::homelab::HomeLabReply, String> {
+    use crate::homelab::{self, HomeLabReply};
+    use PlatformTask::*;
+    let raw = match task {
+        HomeLabSshStatus => call(&["homelab", "ssh", "status"], 10),
+        HomeLabSshEnable => call(&["homelab", "ssh", "enable"], 15),
+        HomeLabSshDisable => call(&["homelab", "ssh", "disable"], 10),
+        HomeLabSshAutoOff(None) => call(&["homelab", "ssh", "auto-off", "off"], 10),
+        HomeLabSshAutoOff(Some(mins)) => {
+            let s = mins.to_string();
+            call(&["homelab", "ssh", "auto-off", &s], 10)
+        }
+        HomeLabSshClearKeys => call(&["homelab", "ssh", "clear-keys"], 10),
+        _ => return Err("not_an_ssh_task".into()),
+    }?;
+    homelab::parse_ssh(raw).map(HomeLabReply::Ssh)
 }
 
 /// Run an error report task, then read the state it left.

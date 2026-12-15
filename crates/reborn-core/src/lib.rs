@@ -824,6 +824,30 @@ pub enum PlatformTask {
     HomeLabSetupStart,
     /// Stop the Home Lab Setup HTTP server.
     HomeLabSetupStop,
+    /// Query native Tailscale status.
+    HomeLabTailscaleStatus,
+    /// Enable Tailscale daemon.
+    HomeLabTailscaleEnable,
+    /// Disable Tailscale daemon.
+    HomeLabTailscaleDisable,
+    /// Start interactive Tailscale QR sign-in.
+    HomeLabTailscaleLogin,
+    /// Cancel pending Tailscale QR sign-in.
+    HomeLabTailscaleCancel,
+    /// Log out of Tailscale and clear node identity.
+    HomeLabTailscaleLogout,
+    /// Query toggleable network SSH status.
+    HomeLabSshStatus,
+    /// Enable key-only network SSH.
+    HomeLabSshEnable,
+    /// Disable network SSH.
+    HomeLabSshDisable,
+    /// Update SSH idle auto-off (`None` = disabled, `Some(mins)` = minutes).
+    HomeLabSshAutoOff(Option<u16>),
+    /// Clear all authorized network SSH public keys.
+    HomeLabSshClearKeys,
+    /// Start the one-time SSH key pairing HTTP server.
+    HomeLabSshPairStart,
 }
 
 impl PlatformTask {

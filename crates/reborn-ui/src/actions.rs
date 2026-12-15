@@ -889,6 +889,71 @@ impl Ui {
                 Self::go(m, Screen::HomeLab, pages::HOMELAB_SETUP);
                 Effect::Platform(PlatformTask::HomeLabSetupStart)
             }
+            "homelab_tailscale" => {
+                Self::go(m, Screen::HomeLab, pages::HOMELAB_TAILSCALE);
+                Effect::Platform(PlatformTask::HomeLabTailscaleStatus)
+            }
+            "ts_refresh" => Effect::Platform(PlatformTask::HomeLabTailscaleStatus),
+            "ts_toggle" => Effect::Platform(if m.platform.homelab.tailscale.enabled {
+                PlatformTask::HomeLabTailscaleDisable
+            } else {
+                PlatformTask::HomeLabTailscaleEnable
+            }),
+            "ts_login" => {
+                Self::go(m, Screen::HomeLab, pages::HOMELAB_TAILSCALE_QR);
+                Effect::Platform(PlatformTask::HomeLabTailscaleLogin)
+            }
+            "ts_logout" => {
+                Self::open_modal(
+                    m,
+                    Modal::Confirm(ConfirmAction::Platform(
+                        PlatformTask::HomeLabTailscaleLogout,
+                    )),
+                );
+                Effect::None
+            }
+            "ts_qr_cancel" => {
+                let _ = self.model_action(m, Action::Back);
+                Effect::Platform(PlatformTask::HomeLabTailscaleCancel)
+            }
+            "homelab_ssh" => {
+                Self::go(m, Screen::HomeLab, pages::HOMELAB_SSH);
+                Effect::Platform(PlatformTask::HomeLabSshStatus)
+            }
+            "ssh_refresh" => Effect::Platform(PlatformTask::HomeLabSshStatus),
+            "ssh_toggle" => Effect::Platform(if m.platform.homelab.ssh.running {
+                PlatformTask::HomeLabSshDisable
+            } else {
+                PlatformTask::HomeLabSshEnable
+            }),
+            "ssh_auto_off" => {
+                let ssh = &m.platform.homelab.ssh;
+                let next = if !ssh.auto_off_enabled {
+                    Some(15)
+                } else {
+                    match ssh.auto_off_minutes {
+                        15 => Some(30),
+                        30 => Some(60),
+                        _ => None,
+                    }
+                };
+                Effect::Platform(PlatformTask::HomeLabSshAutoOff(next))
+            }
+            "ssh_pair_qr" => {
+                Self::go(m, Screen::HomeLab, pages::HOMELAB_SSH_QR);
+                Effect::Platform(PlatformTask::HomeLabSshPairStart)
+            }
+            "ssh_clear_keys" => {
+                Self::open_modal(
+                    m,
+                    Modal::Confirm(ConfirmAction::Platform(PlatformTask::HomeLabSshClearKeys)),
+                );
+                Effect::None
+            }
+            "ssh_qr_close" => {
+                let _ = self.model_action(m, Action::Back);
+                Effect::Platform(PlatformTask::HomeLabSetupStop)
+            }
             _ => {
                 let line = key
                     .strip_prefix("cron_toggle:")

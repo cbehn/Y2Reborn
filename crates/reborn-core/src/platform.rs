@@ -942,6 +942,38 @@ pub struct SetupSession {
     pub encrypted: bool,
     pub attempts_remaining: u8,
     pub message: String,
+    pub host_fingerprint: String,
+}
+
+/// Native Tailscale status reported by `y2-companion tailscale status`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TailscaleStatus {
+    pub installed: bool,
+    pub daemon_running: bool,
+    pub enabled: bool,
+    pub state: String,
+    pub connected: bool,
+    pub ip: String,
+    pub hostname: String,
+    pub tailnet: String,
+    pub user: String,
+    pub auth_url: String,
+    pub message: String,
+}
+
+/// Toggleable network SSH status reported by `y2-companion ssh status`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SshStatus {
+    pub running: bool,
+    pub tailscale_ip: String,
+    pub lan_ip: String,
+    pub authorized_keys: usize,
+    pub active_sessions: usize,
+    pub auto_off_enabled: bool,
+    pub auto_off_minutes: u64,
+    pub idle_remaining_secs: u64,
+    pub host_fingerprint: String,
+    pub message: String,
 }
 
 /// Presented Home Lab state owned by `PlatformState`.
@@ -951,4 +983,8 @@ pub struct HomeLabState {
     pub status: HomeLabStatus,
     pub cron_jobs: Vec<CronJob>,
     pub setup: Option<SetupSession>,
+    pub tailscale_observed: bool,
+    pub tailscale: TailscaleStatus,
+    pub ssh_observed: bool,
+    pub ssh: SshStatus,
 }

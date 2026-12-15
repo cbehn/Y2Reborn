@@ -2,6 +2,11 @@
 use crate::*;
 
 impl Ui {
+    /// Navigate to a `Screen::HomeLab` subpage from outside `reborn-ui`.
+    pub fn open_homelab_page(&self, m: &mut AppModel, filter: &str) {
+        Self::go(m, Screen::HomeLab, filter);
+    }
+
     pub(crate) fn go(m: &mut AppModel, screen: Screen, filter: impl Into<String>) {
         let filter = filter.into();
         if m.screen != screen || m.navigation.filter != filter {

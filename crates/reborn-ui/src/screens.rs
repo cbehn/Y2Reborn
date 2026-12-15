@@ -264,7 +264,13 @@ pub(crate) fn skin_layout<'s>(
     }
     // So is Wi-Fi Share's address with its code, and the drawing of the player's buttons.
     if (m.screen == Screen::SettingsLibrary && !ui.share.address.is_empty())
-        || (m.screen == Screen::HomeLab && m.navigation.filter == crate::pages::HOMELAB_SETUP)
+        || (m.screen == Screen::HomeLab
+            && matches!(
+                m.navigation.filter.as_str(),
+                crate::pages::HOMELAB_SETUP
+                    | crate::pages::HOMELAB_TAILSCALE_QR
+                    | crate::pages::HOMELAB_SSH_QR
+            ))
         || crate::buttons_page::face(m).is_some()
         || film_playing(m)
     {
@@ -887,6 +893,12 @@ fn title_for(m: &AppModel, screen: Screen, filter: &str) -> String {
         Screen::HomeLab if filter == crate::pages::HOMELAB_STATUS => "Home Lab Status".into(),
         Screen::HomeLab if filter == crate::pages::HOMELAB_CRON => "Cron Jobs".into(),
         Screen::HomeLab if filter == crate::pages::HOMELAB_SETUP => "Home Lab Setup".into(),
+        Screen::HomeLab if filter == crate::pages::HOMELAB_TAILSCALE => "Tailscale".into(),
+        Screen::HomeLab if filter == crate::pages::HOMELAB_TAILSCALE_QR => {
+            "Tailscale Sign In".into()
+        }
+        Screen::HomeLab if filter == crate::pages::HOMELAB_SSH => "SSH".into(),
+        Screen::HomeLab if filter == crate::pages::HOMELAB_SSH_QR => "SSH Key Pairing".into(),
         Screen::HomeLab => "Home Lab".into(),
         Screen::About => "About".into(),
         Screen::Maintenance => "Reset & Maintenance".into(),
