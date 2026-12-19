@@ -452,7 +452,7 @@ fn execute_homelab_navidrome(task: PlatformTask) -> Result<crate::homelab::HomeL
     let raw = match task {
         HomeLabNavidromeStatus => call(&["homelab", "navidrome", "status"], 10),
         HomeLabNavidromeSet(k, v) => call(&["homelab", "navidrome", "set", k, v], 10),
-        HomeLabNavidromePlan => call(&["homelab", "navidrome", "plan"], 35),
+        HomeLabNavidromePlan => call(&["homelab", "navidrome", "plan"], 65),
         HomeLabNavidromeSync(mode) => call(&["homelab", "navidrome", "start", mode], 15),
         HomeLabNavidromeCancel => call(&["homelab", "navidrome", "cancel"], 10),
         _ => return Err("not_a_navidrome_task".into()),

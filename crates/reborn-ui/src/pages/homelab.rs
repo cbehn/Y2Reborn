@@ -431,8 +431,14 @@ fn navidrome_page(m: &AppModel) -> Page {
         };
     }
     let nv = &hl.navidrome;
+    let planning = m.platform.busy == Some(PlatformTask::HomeLabNavidromePlan);
+    let starting = matches!(m.platform.busy, Some(PlatformTask::HomeLabNavidromeSync(_)));
     let running = nv.progress.state == "running";
-    let status_val = if running {
+    let status_val = if planning {
+        "Planning sync (contacting Navidrome)…".into()
+    } else if starting {
+        "Starting sync…".into()
+    } else if running {
         if nv.progress.total > 0 {
             format!(
                 "{} ({}/{})",
@@ -486,9 +492,16 @@ fn navidrome_page(m: &AppModel) -> Page {
     if running {
         rows.push(row("Cancel Sync", "nav_cancel", ""));
     } else if nv.configured {
+        let sync_val = if planning {
+            "Planning…"
+        } else if starting {
+            "Starting…"
+        } else {
+            ""
+        };
         rows.push(disabled(
-            row("Sync Now", "nav_sync_now", "").with_kind(RowKind::Chevron),
-            !hl.status.travel_mode,
+            row("Sync Now", "nav_sync_now", sync_val).with_kind(RowKind::Chevron),
+            !hl.status.travel_mode && !planning && !starting,
         ));
     } else {
         rows.push(

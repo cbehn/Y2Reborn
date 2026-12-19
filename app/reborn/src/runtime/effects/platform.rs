@@ -102,6 +102,9 @@ impl Runtime {
             );
         }
         self.model.platform.busy = Some(task);
+        if task == reborn_core::PlatformTask::HomeLabNavidromePlan {
+            self.ui.flash("Checking Navidrome…");
+        }
         if task == reborn_core::PlatformTask::SleepRequest {
             self.model.platform.snapshot.sleep.phase =
                 reborn_core::platform::SleepPhase::SleepRequested;
