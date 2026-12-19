@@ -379,6 +379,17 @@ pub struct ShareView {
 /// The filter of `Screen::Radio` that shows the internet stations' menu below Radio's two kinds.
 pub const RADIO_INTERNET: &str = "Internet Radio";
 
+/// Whitelisted SUB/WAVE live metadata displayed on Now Playing.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RadioLiveMeta {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub dj_name: String,
+    pub dj_tagline: String,
+    pub show_name: String,
+}
+
 /// Internet radio lists as the player last received them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RadioView {
@@ -400,6 +411,8 @@ pub struct RadioView {
     pub now: Option<reborn_core::RadioStation>,
     /// The song the station announces: (title, artist), artist possibly empty.
     pub song: Option<(String, String)>,
+    /// Whitelisted SUB/WAVE live metadata for the currently playing station.
+    pub subwave_meta: Option<RadioLiveMeta>,
     /// The station whose details Station Info shows.
     pub info: Option<reborn_core::RadioStation>,
     /// The list starts with this many stations ranked by popularity (the

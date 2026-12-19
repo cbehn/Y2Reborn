@@ -21,6 +21,35 @@ impl Runtime {
                 let stations = own_stations(&self.storage_roots());
                 local(&mut self.ui, stations);
             }
+            RadioRequest::Subwave => {
+                let cfg = if self.model.platform.homelab.radio_observed {
+                    self.model.platform.homelab.radio.clone()
+                } else {
+                    let disk = reborn_platform::homelab::read_subwave_config();
+                    self.model.platform.homelab.radio = disk.clone();
+                    disk
+                };
+                let stations = cfg
+                    .stations
+                    .into_iter()
+                    .map(|s| reborn_core::RadioStation {
+                        name: if s.name.is_empty() {
+                            s.url.clone()
+                        } else {
+                            s.name
+                        },
+                        url: s.url,
+                        fallback_url: s.fallback_url,
+                        codec: "MP3".into(),
+                        subwave: true,
+                        ..Default::default()
+                    })
+                    .collect();
+                local(&mut self.ui, stations);
+                let _ = self.effect(Effect::Platform(
+                    reborn_core::PlatformTask::HomeLabRadioStatus,
+                ));
+            }
             RadioRequest::Play(index) => {
                 let station = self
                     .ui
@@ -136,10 +165,38 @@ impl Runtime {
         if !station.is_fm() && self.ui.wifi.status == WifiStatus::Disconnected {
             return Err("Connect to Wi-Fi to listen to radio".into());
         }
+        if !station.is_fm()
+            && station.subwave
+            && station.fallback_url.trim().is_empty()
+            && station.url.contains(".homeport.fyi")
+        {
+            let hl = &self.model.platform.homelab;
+            let ts_known_off = (hl.tailscale_observed && !hl.tailscale.connected)
+                || (hl.observed && !hl.status.tailscale_connected);
+            if ts_known_off {
+                return Err("Tailscale is off. Open Settings > Home Lab > Tailscale.".into());
+            }
+        }
         self.save_book();
         self.model.replace_queue(vec![Track::radio(&station)], 0)?;
         self.model.set_source("Radio", None);
         self.radio_live = None;
+        self.playback
+            .set_radio_options(if !station.is_fm() {
+                let auto_reconnect = if self.model.platform.homelab.radio_observed {
+                    self.model.platform.homelab.radio.auto_reconnect
+                } else {
+                    reborn_platform::homelab::read_subwave_config().auto_reconnect
+                };
+                Some(reborn_platform::radio::StreamOptions {
+                    fallback_url: (!station.fallback_url.trim().is_empty())
+                        .then(|| station.fallback_url.trim().to_owned()),
+                    auto_reconnect,
+                    subwave_now_playing: station.subwave,
+                })
+            } else {
+                None
+            });
         // Previous/Next move through the list the station was chosen from.
         if self
             .ui
@@ -154,6 +211,7 @@ impl Runtime {
         }
         self.ui.radio.now = Some(station.clone());
         self.ui.radio.set_song(None);
+        self.ui.radio.subwave_meta = None;
         self.radio_art = None;
         self.radio_art_pending = None;
         self.art = false;
@@ -264,14 +322,45 @@ impl Runtime {
         if !radio {
             if self.ui.radio.now.take().is_some() {
                 self.ui.radio.set_song(None);
+                self.ui.radio.subwave_meta = None;
                 self.radio_art = None;
                 self.dirty.mark_render();
             }
             return;
         }
         use reborn_platform::radio::StreamState;
-        let song = match reborn_platform::radio::live() {
-            Some((StreamState::Playing, Some(title))) => Some(title),
+        let live_state = reborn_platform::radio::live();
+        let next_meta = match &live_state {
+            Some((StreamState::Playing, _)) => {
+                reborn_platform::radio::live_meta().map(|m| reborn_ui::RadioLiveMeta {
+                    title: m.title,
+                    artist: m.artist,
+                    album: m.album,
+                    dj_name: m.dj_name,
+                    dj_tagline: m.dj_tagline,
+                    show_name: m.show_name,
+                })
+            }
+            _ => None,
+        };
+        if self.ui.radio.subwave_meta != next_meta {
+            self.ui.radio.subwave_meta = next_meta.clone();
+            self.dirty.mark_render();
+        }
+        let song = match &live_state {
+            Some((StreamState::Playing, icy_title)) => {
+                if let Some(meta) = &next_meta {
+                    if !meta.title.is_empty() && !meta.artist.is_empty() {
+                        Some(format!("{} - {}", meta.artist, meta.title))
+                    } else if !meta.title.is_empty() {
+                        Some(meta.title.clone())
+                    } else {
+                        icy_title.clone()
+                    }
+                } else {
+                    icy_title.clone()
+                }
+            }
             _ => None,
         };
         if self.ui.radio.song.is_some() != song.is_some()
@@ -281,14 +370,13 @@ impl Runtime {
         {
             self.ui.radio.set_song(song.as_deref());
         }
-        let line = match reborn_platform::radio::live() {
+        let line = match live_state {
             Some((StreamState::Connecting, _)) => "Connecting…".to_owned(),
             Some((StreamState::Reconnecting { attempt }, _)) => {
                 format!("Reconnecting… (try {attempt})")
             }
             Some((StreamState::Failed(reason), _)) => reason,
-            Some((StreamState::Playing, Some(title))) => title,
-            Some((StreamState::Playing, None)) => "Live".to_owned(),
+            Some((StreamState::Playing, _)) => song.unwrap_or_else(|| "Live".to_owned()),
             None => return,
         };
         if self.radio_live.as_deref() != Some(line.as_str()) {

@@ -2,7 +2,8 @@
 
 use reborn_core::platform::{
     CronJob, HomeLabStatus, NavidromeBudget, NavidromeLastSync, NavidromePlan, NavidromeProgress,
-    NavidromeStatus, ServiceReach, SetupSession, SshStatus, TailscaleStatus,
+    NavidromeStatus, ServiceReach, SetupSession, SshStatus, SubwaveStationConfig, SubwaveStatus,
+    TailscaleStatus,
 };
 use serde::Deserialize;
 use std::fs;
@@ -12,6 +13,7 @@ use std::path::Path;
 const TIMEZONE_FILE: &str = "/data/system/timezone";
 const SETUP_SESSION_FILE: &str = "/run/y2/setup-session.json";
 const NAVIDROME_PROGRESS_FILE: &str = "/run/y2/navidrome-sync.json";
+const SUBWAVE_CONFIG_FILE: &str = "/data/subwave/config.toml";
 
 /// Typed reply payload returned by `PlatformTask::HomeLab*` operations.
 #[derive(Debug, Clone)]
@@ -30,6 +32,7 @@ pub enum HomeLabReply {
     Tailscale(TailscaleStatus),
     Ssh(SshStatus),
     Navidrome(Box<NavidromeStatus>),
+    Radio(SubwaveStatus),
 }
 
 /// Read persisted IANA timezone from `/data/system/timezone` if present and non-empty.
@@ -539,6 +542,118 @@ pub fn parse_navidrome(value: serde_json::Value) -> Result<NavidromeStatus, Stri
     })
 }
 
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct SubwaveStationDto {
+    name: String,
+    url: String,
+    fallback_url: String,
+}
+
+#[derive(Deserialize)]
+#[serde(default)]
+struct SubwaveDto {
+    auto_reconnect: bool,
+    tailscale_connected: bool,
+    stations: Vec<SubwaveStationDto>,
+}
+
+impl Default for SubwaveDto {
+    fn default() -> Self {
+        Self {
+            auto_reconnect: true,
+            tailscale_connected: false,
+            stations: Vec::new(),
+        }
+    }
+}
+
+/// Parse `y2-platform homelab radio status` / `set` JSON.
+pub fn parse_radio(value: serde_json::Value) -> Result<SubwaveStatus, String> {
+    let dto: SubwaveDto =
+        serde_json::from_value(value).map_err(|e| format!("invalid radio status: {e}"))?;
+    Ok(SubwaveStatus {
+        auto_reconnect: dto.auto_reconnect,
+        tailscale_connected: dto.tailscale_connected,
+        stations: dto
+            .stations
+            .into_iter()
+            .filter(|s| !s.url.trim().is_empty())
+            .map(|s| SubwaveStationConfig {
+                name: s.name,
+                url: s.url,
+                fallback_url: s.fallback_url,
+            })
+            .collect(),
+    })
+}
+
+/// Fast non-blocking fallback reader for `/data/subwave/config.toml`.
+pub fn read_subwave_config() -> SubwaveStatus {
+    read_subwave_config_at(Path::new(SUBWAVE_CONFIG_FILE))
+}
+
+fn read_subwave_config_at(path: &Path) -> SubwaveStatus {
+    let Ok(raw) = fs::read_to_string(path) else {
+        return SubwaveStatus::default();
+    };
+    let mut out = SubwaveStatus::default();
+    let mut current: Option<SubwaveStationConfig> = None;
+    let mut in_top_level = true;
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        if trimmed == "[[stations]]" || trimmed == "[[station]]" {
+            in_top_level = false;
+            if let Some(st) = current.take() {
+                if !st.url.is_empty() {
+                    out.stations.push(st);
+                }
+            }
+            current = Some(SubwaveStationConfig::default());
+            continue;
+        }
+        if trimmed.starts_with('[') {
+            in_top_level = false;
+            if let Some(st) = current.take() {
+                if !st.url.is_empty() {
+                    out.stations.push(st);
+                }
+            }
+            continue;
+        }
+        if in_top_level {
+            if let Some((key, val)) = trimmed.split_once('=') {
+                if key.trim() == "auto_reconnect" {
+                    match val.split('#').next().unwrap_or("").trim() {
+                        "true" => out.auto_reconnect = true,
+                        "false" => out.auto_reconnect = false,
+                        _ => {}
+                    }
+                }
+            }
+        } else if let Some(st) = current.as_mut() {
+            if let Some((key, val)) = trimmed.split_once('=') {
+                let v = val.trim().trim_matches('"').to_owned();
+                match key.trim() {
+                    "name" => st.name = v,
+                    "url" => st.url = v,
+                    "fallback_url" => st.fallback_url = v,
+                    _ => {}
+                }
+            }
+        }
+    }
+    if let Some(st) = current {
+        if !st.url.is_empty() {
+            out.stations.push(st);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -648,5 +763,35 @@ mod tests {
         assert_eq!(nav.tier2_est_hours, 420);
         assert_eq!(nav.plan.failure_state, "quota_full");
         assert!(nav.plan.forced_can_fit);
+
+        let radio = parse_radio(serde_json::json!({
+            "auto_reconnect": false,
+            "tailscale_connected": true,
+            "stations": [
+                {"name": "Homeport Radio", "url": "https://radio.homeport.fyi", "fallback_url": ""}
+            ]
+        }))
+        .unwrap();
+        assert!(!radio.auto_reconnect);
+        assert!(radio.tailscale_connected);
+        assert_eq!(radio.stations.len(), 1);
+        assert_eq!(radio.stations[0].name, "Homeport Radio");
+    }
+
+    #[test]
+    fn reads_subwave_toml_fallback() {
+        let dir = std::env::temp_dir().join(format!("y2reborn-subwave-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let cfg = dir.join("config.toml");
+        fs::write(
+            &cfg,
+            "auto_reconnect = false\n\n[[stations]]\nname = \"Homeport Radio\"\nurl = \"https://radio.homeport.fyi\"\n",
+        )
+        .unwrap();
+        let parsed = read_subwave_config_at(&cfg);
+        assert!(!parsed.auto_reconnect);
+        assert_eq!(parsed.stations.len(), 1);
+        assert_eq!(parsed.stations[0].url, "https://radio.homeport.fyi");
+        let _ = fs::remove_dir_all(&dir);
     }
 }

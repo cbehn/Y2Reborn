@@ -335,7 +335,10 @@ fn execute(task: PlatformTask) -> Reply {
         | HomeLabNavidromeSet(_, _)
         | HomeLabNavidromePlan
         | HomeLabNavidromeSync(_)
-        | HomeLabNavidromeCancel => return Reply::HomeLab(task, execute_homelab(task)),
+        | HomeLabNavidromeCancel
+        | HomeLabRadioStatus
+        | HomeLabRadioSetAutoReconnect(_)
+        | HomeLabSetupRadio => return Reply::HomeLab(task, execute_homelab(task)),
     };
     Reply::Operation(
         task,
@@ -391,6 +394,18 @@ fn execute_homelab(task: PlatformTask) -> Result<crate::homelab::HomeLabReply, S
         HomeLabSshPairStart => call(&["homelab", "setup", "start", "ssh"], 10)
             .and_then(homelab::parse_setup)
             .map(HomeLabReply::Setup),
+        HomeLabSetupRadio => call(&["homelab", "setup", "start", "radio"], 10)
+            .and_then(homelab::parse_setup)
+            .map(HomeLabReply::Setup),
+        HomeLabRadioStatus => call(&["homelab", "radio", "status"], 10)
+            .and_then(homelab::parse_radio)
+            .map(HomeLabReply::Radio),
+        HomeLabRadioSetAutoReconnect(on) => {
+            let arg = if on { "on" } else { "off" };
+            call(&["homelab", "radio", "set", "auto_reconnect", arg], 10)
+                .and_then(homelab::parse_radio)
+                .map(HomeLabReply::Radio)
+        }
         HomeLabSetupStop => call(&["homelab", "setup", "stop"], 10)
             .and_then(homelab::parse_setup)
             .map(HomeLabReply::Setup),

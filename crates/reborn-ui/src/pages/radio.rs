@@ -29,6 +29,7 @@ pub(super) fn radio_menu(ui: &Ui, internet: bool) -> Page {
     // A player with FM chooses between its two kinds of radio first; without FM, Radio is the
     // internet stations' menu itself.
     if let Some(detail) = fm.filter(|_| !internet) {
+        rows.push(row("SUB/WAVE", "radio_subwave", "Your live radio stations"));
         rows.push(row("FM Radio", "radio_fm", detail));
         rows.push(row(
             "Internet Radio",
@@ -45,6 +46,7 @@ pub(super) fn radio_menu(ui: &Ui, internet: bool) -> Page {
         ));
     }
     rows.extend([
+        row("SUB/WAVE", "radio_subwave", "Your live radio stations"),
         row("Favorites", "radio_favorites", favorites),
         row("Popular", "radio_popular", "Most listened worldwide"),
         row(
@@ -175,7 +177,7 @@ fn fm_stations(ui: &Ui) -> Page {
     Page::rows(rows)
 }
 
-pub(super) fn radio_stations(ui: &Ui) -> Page {
+pub(super) fn radio_stations(ui: &Ui, m: &AppModel) -> Page {
     let r = &ui.radio;
     if r.last_request == Some(reborn_core::RadioRequest::Fm) {
         return fm_stations(ui);
@@ -192,6 +194,16 @@ pub(super) fn radio_stations(ui: &Ui) -> Page {
         )]);
     }
     if r.stations.is_empty() {
+        if r.last_request == Some(reborn_core::RadioRequest::Subwave) {
+            return Page::hero(
+                "No SUB/WAVE Stations",
+                "Add your station URLs from your phone using Configure Stations (QR), or edit /data/subwave/config.toml.",
+            )
+            .with_rows(vec![
+                row("Configure Stations (QR)", "homelab_setup_radio", ""),
+                row("Back to Radio", "radio_back", ""),
+            ]);
+        }
         return match r.last_request {
             Some(reborn_core::RadioRequest::Favorites) => Page::hero(
                 "No Favorites Yet",
@@ -206,23 +218,40 @@ pub(super) fn radio_stations(ui: &Ui) -> Page {
         }
         .with_rows(radio_back());
     }
-    Page::rows(
-        r.stations
-            .iter()
-            .enumerate()
-            .map(|(i, s)| {
-                let mut detail = crate::views_radio::station_detail(s);
-                if r.is_favorite(s) {
-                    detail = if detail.is_empty() {
-                        "Favorite".into()
-                    } else {
-                        format!("Favorite · {detail}")
-                    };
-                }
-                row(&s.name, &format!("station:{i}"), detail)
-            })
-            .collect(),
-    )
+    let mut rows: Vec<Item> = r
+        .stations
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let mut detail = crate::views_radio::station_detail(s);
+            if r.is_favorite(s) {
+                detail = if detail.is_empty() {
+                    "Favorite".into()
+                } else {
+                    format!("Favorite · {detail}")
+                };
+            }
+            row(&s.name, &format!("station:{i}"), detail)
+        })
+        .collect();
+    if r.last_request == Some(reborn_core::RadioRequest::Subwave) {
+        let hl = &m.platform.homelab;
+        let ts_off = (hl.tailscale_observed && !hl.tailscale.connected)
+            || (hl.observed && !hl.status.tailscale_connected);
+        if ts_off {
+            rows.push(row(
+                "Open Tailscale",
+                "homelab_tailscale",
+                "Turn on Tailscale to reach home stations",
+            ));
+        }
+        rows.push(row(
+            "Radio Settings",
+            "homelab_radio",
+            "Auto-reconnect & QR setup",
+        ));
+    }
+    Page::rows(rows)
 }
 
 pub(super) fn radio_categories(ui: &Ui) -> Page {

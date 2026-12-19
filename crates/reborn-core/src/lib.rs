@@ -858,6 +858,12 @@ pub enum PlatformTask {
     HomeLabNavidromeSync(&'static str),
     /// Cancel an active background Navidrome sync.
     HomeLabNavidromeCancel,
+    /// Query SUB/WAVE radio configuration and stations.
+    HomeLabRadioStatus,
+    /// Toggle SUB/WAVE `auto_reconnect` setting.
+    HomeLabRadioSetAutoReconnect(bool),
+    /// Start the Home Lab Setup HTTP server jumped to the `#radio` section.
+    HomeLabSetupRadio,
 }
 
 impl PlatformTask {

@@ -34,6 +34,12 @@ pub struct RadioStation {
     pub votes: u32,
     #[serde(default)]
     pub clicks: u32,
+    /// Optional fallback stream URL (e.g. direct LAN address).
+    #[serde(default)]
+    pub fallback_url: String,
+    /// True for SUB/WAVE stations with `/api/now-playing` metadata.
+    #[serde(default)]
+    pub subwave: bool,
 }
 impl RadioStation {
     /// An FM station of the player's own tuner (`fm:<kHz>`), not a stream.
@@ -139,4 +145,6 @@ pub enum RadioRequest {
     FmCancel,
     /// Settings → Customize → Browsing → FM Radio: whether Radio shows the tuner.
     FmShow(bool),
+    /// Configured SUB/WAVE live radio stations from `/data/subwave/config.toml`.
+    Subwave,
 }

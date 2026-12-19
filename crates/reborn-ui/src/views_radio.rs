@@ -32,6 +32,7 @@ pub fn screen(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interacti
 /// The colour and icon of each Radio menu entry.
 fn entry_style(key: &str) -> (u32, Icon) {
     match key {
+        "radio_subwave" => (0x5AC8FAFF, Icon::Broadcast),
         "radio_favorites" => (0xFFC94DFF, Icon::StarOn),
         "radio_popular" => (0xFF7A59FF, Icon::Trend),
         "radio_countries" => (0x38C9B4FF, Icon::Globe),

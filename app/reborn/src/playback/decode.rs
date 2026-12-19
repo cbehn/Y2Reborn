@@ -103,12 +103,13 @@ impl DecodeWorker {
             rate: job.spec.rate,
             format: processing_format,
         };
-        let mut decoder = BoundDecoder::open(
+        let mut decoder = BoundDecoder::open_with_radio(
             &tracks[0],
             &job.music_root,
             output,
             job.dsp.clone(),
             job.cancel.clone(),
+            job.radio_opts.clone(),
         )?;
         update_media_state(
             media_state,
@@ -139,12 +140,13 @@ impl DecodeWorker {
         let mut packet_count = 0u64;
         let open_next = |tracks: &[Track], start: usize| -> Option<(usize, BoundDecoder)> {
             for (candidate, track) in tracks.iter().enumerate().skip(start) {
-                match BoundDecoder::open(
+                match BoundDecoder::open_with_radio(
                     track,
                     &job.music_root,
                     output,
                     job.dsp.clone(),
                     job.cancel.clone(),
+                    job.radio_opts.clone(),
                 ) {
                     Ok(next) => {
                         return Some((candidate, next));

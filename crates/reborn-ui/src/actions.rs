@@ -889,6 +889,17 @@ impl Ui {
                 Self::go(m, Screen::HomeLab, pages::HOMELAB_SETUP);
                 Effect::Platform(PlatformTask::HomeLabSetupStart)
             }
+            "homelab_radio" => {
+                Self::go(m, Screen::HomeLab, pages::HOMELAB_RADIO);
+                Effect::Platform(PlatformTask::HomeLabRadioStatus)
+            }
+            "radio_auto_reconnect" => Effect::Platform(PlatformTask::HomeLabRadioSetAutoReconnect(
+                !m.platform.homelab.radio.auto_reconnect,
+            )),
+            "homelab_setup_radio" => {
+                Self::go(m, Screen::HomeLab, pages::HOMELAB_SETUP);
+                Effect::Platform(PlatformTask::HomeLabSetupRadio)
+            }
             "homelab_tailscale" => {
                 Self::go(m, Screen::HomeLab, pages::HOMELAB_TAILSCALE);
                 Effect::Platform(PlatformTask::HomeLabTailscaleStatus)

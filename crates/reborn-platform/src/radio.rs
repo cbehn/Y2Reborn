@@ -14,7 +14,7 @@ use std::os::fd::{AsFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -530,6 +530,151 @@ pub fn logo_picture(bytes: &[u8]) -> Option<&[u8]> {
 
 // ---------------------------------------------------------------- stream
 
+/// Options controlling stream resolution, reconnect policy, and SUB/WAVE metadata polling.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StreamOptions {
+    pub fallback_url: Option<String>,
+    pub auto_reconnect: bool,
+    pub subwave_now_playing: bool,
+}
+
+impl Default for StreamOptions {
+    fn default() -> Self {
+        Self {
+            fallback_url: None,
+            auto_reconnect: true,
+            subwave_now_playing: false,
+        }
+    }
+}
+
+/// Whitelisted live metadata from SUB/WAVE `GET /api/now-playing`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LiveMeta {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub dj_name: String,
+    pub dj_tagline: String,
+    pub dj_station: String,
+    pub show_name: String,
+}
+
+#[derive(Deserialize, Default)]
+struct NowPlayingTrackDto {
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    artist: String,
+    #[serde(default)]
+    album: String,
+}
+
+#[derive(Deserialize, Default)]
+struct NowPlayingDjDto {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    tagline: String,
+    #[serde(default)]
+    station: String,
+}
+
+#[derive(Deserialize, Default)]
+struct NowPlayingShowDto {
+    #[serde(default)]
+    name: String,
+}
+
+/// Privacy-safe projection of `/api/now-playing`: ignores `context`, location, and all other keys.
+#[derive(Deserialize, Default)]
+struct NowPlayingResponseDto {
+    #[serde(default, rename = "nowPlaying")]
+    now_playing: NowPlayingTrackDto,
+    #[serde(default)]
+    dj: NowPlayingDjDto,
+    #[serde(default, rename = "activeShow")]
+    active_show: NowPlayingShowDto,
+}
+
+/// Parse only the whitelisted display fields from `/api/now-playing`.
+/// Never log or persist the raw JSON response (it may contain location data).
+pub fn parse_now_playing_json(bytes: &[u8]) -> Option<LiveMeta> {
+    let dto: NowPlayingResponseDto = serde_json::from_slice(bytes).ok()?;
+    let meta = LiveMeta {
+        title: dto.now_playing.title.trim().to_owned(),
+        artist: dto.now_playing.artist.trim().to_owned(),
+        album: dto.now_playing.album.trim().to_owned(),
+        dj_name: dto.dj.name.trim().to_owned(),
+        dj_tagline: dto.dj.tagline.trim().to_owned(),
+        dj_station: dto.dj.station.trim().to_owned(),
+        show_name: dto.active_show.name.trim().to_owned(),
+    };
+    if meta.title.is_empty()
+        && meta.artist.is_empty()
+        && meta.dj_name.is_empty()
+        && meta.show_name.is_empty()
+    {
+        return None;
+    }
+    Some(meta)
+}
+
+/// Resolve a bare station base URL (`https://radio.homeport.fyi` or `/`) to `/stream.mp3`.
+/// Explicit paths (`/stream.mp3`, `/listen.pls`, `/listen.m3u`, Icecast mounts) are unchanged.
+pub fn resolve_stream_url(url: &str) -> String {
+    let trimmed = url.trim();
+    let Some((scheme, rest)) = trimmed.split_once("://") else {
+        return trimmed.to_owned();
+    };
+    let authority_end = rest.find(['?', '#']).unwrap_or(rest.len());
+    let before_query = &rest[..authority_end];
+    let suffix = &rest[authority_end..];
+    match before_query.split_once('/') {
+        None => format!("{scheme}://{before_query}/stream.mp3{suffix}"),
+        Some((authority, "")) => format!("{scheme}://{authority}/stream.mp3{suffix}"),
+        Some(_) => trimmed.to_owned(),
+    }
+}
+
+/// Build `<scheme>://<authority>/api/now-playing` for a station URL.
+pub fn now_playing_url(url: &str) -> Option<String> {
+    let trimmed = url.trim();
+    let (scheme, rest) = trimmed.split_once("://")?;
+    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+        return None;
+    }
+    let authority = rest.split(['/', '?', '#']).next()?;
+    if authority.is_empty() {
+        return None;
+    }
+    Some(format!("{scheme}://{authority}/api/now-playing"))
+}
+
+fn acquire_activity_lock() -> Option<std::fs::File> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::OpenOptionsExt;
+    let run_dir = Path::new("/run/y2");
+    if !run_dir.is_dir() {
+        return None;
+    }
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(run_dir.join("activity.lock"))
+        .ok()?;
+    // SAFETY: valid open file descriptor owned by `file`.
+    let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) };
+    if rc == 0 {
+        Some(file)
+    } else {
+        None
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StreamState {
     Connecting,
@@ -543,8 +688,21 @@ struct Shared {
     child: Mutex<Option<Child>>,
     state: Mutex<StreamState>,
     title: Mutex<Option<String>>,
+    meta: Mutex<Option<LiveMeta>>,
+    active_base_url: Mutex<Option<String>>,
+    meta_signal: (Mutex<u64>, Condvar),
     /// HTTP status and content type of the last reply, for diagnostics.
     reply: Mutex<Option<(u16, String)>>,
+}
+
+impl Shared {
+    fn notify_meta(&self) {
+        let (lock, cvar) = &self.meta_signal;
+        if let Ok(mut seq) = lock.lock() {
+            *seq = seq.wrapping_add(1);
+            cvar.notify_all();
+        }
+    }
 }
 
 /// The station most recently started, for the player's Now Playing line.
@@ -556,6 +714,13 @@ pub fn live() -> Option<(StreamState, Option<String>)> {
     let state = shared.state.lock().ok()?.clone();
     let title = shared.title.lock().ok()?.clone();
     Some((state, title))
+}
+
+/// Whitelisted SUB/WAVE live metadata for the currently playing station, if available.
+pub fn live_meta() -> Option<LiveMeta> {
+    let shared = LIVE.lock().ok()?.as_ref()?.upgrade()?;
+    let meta = shared.meta.lock().ok()?.clone();
+    meta
 }
 
 /// HTTP status and content type of the current station's last reply.
@@ -572,9 +737,15 @@ pub struct Stream {
     read: Option<OwnedFd>,
     shared: Arc<Shared>,
     worker: Option<JoinHandle<()>>,
+    meta_worker: Option<JoinHandle<()>>,
+    /// Shared suspend-inhibitor lease on `/run/y2/activity.lock`, released on drop.
+    _activity_lock: Option<std::fs::File>,
 }
 impl Stream {
     pub fn start(url: &str) -> io::Result<Self> {
+        Self::start_with(url, StreamOptions::default())
+    }
+    pub fn start_with(url: &str, opts: StreamOptions) -> io::Result<Self> {
         if !http_url(url) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -588,25 +759,41 @@ impl Stream {
         }
         // SAFETY: both descriptors were just created and are not shared.
         let (read, write) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
+        let initial_base = now_playing_url(url);
         let shared = Arc::new(Shared {
             stop: AtomicBool::new(false),
             child: Mutex::new(None),
             state: Mutex::new(StreamState::Connecting),
             title: Mutex::new(None),
+            meta: Mutex::new(None),
+            active_base_url: Mutex::new(initial_base),
+            meta_signal: (Mutex::new(0), Condvar::new()),
             reply: Mutex::new(None),
         });
         if let Ok(mut live) = LIVE.lock() {
             *live = Some(Arc::downgrade(&shared));
         }
+        let activity_lock = acquire_activity_lock();
+        let meta_worker = if opts.subwave_now_playing {
+            let meta_shared = shared.clone();
+            std::thread::Builder::new()
+                .name("radio-meta".into())
+                .spawn(move || run_meta_poller(&meta_shared))
+                .ok()
+        } else {
+            None
+        };
         let worker_shared = shared.clone();
         let url = url.to_owned();
         let worker = std::thread::Builder::new()
             .name("radio-fetch".into())
-            .spawn(move || run(&url, std::fs::File::from(write), &worker_shared))?;
+            .spawn(move || run(&url, opts, std::fs::File::from(write), &worker_shared))?;
         Ok(Self {
             read: Some(read),
             shared,
             worker: Some(worker),
+            meta_worker,
+            _activity_lock: activity_lock,
         })
     }
     /// The read end for `Decoder::open_stream`.
@@ -628,6 +815,7 @@ impl Stream {
 impl Drop for Stream {
     fn drop(&mut self) {
         self.shared.stop.store(true, Ordering::SeqCst);
+        self.shared.notify_meta();
         // Beta 4 hung here: playback had stopped reading, the pipe was full,
         // the fetcher waited in write() and this join waited for it forever.
         // The decoder closes its own copy before this (field order in the
@@ -641,29 +829,108 @@ impl Drop for Stream {
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
+        if let Some(meta_worker) = self.meta_worker.take() {
+            let _ = meta_worker.join();
+        }
     }
 }
 
 const BACKOFF_S: [u64; 6] = [1, 2, 4, 8, 15, 30];
+const META_POLL_INTERVAL: Duration = Duration::from_secs(30);
 
-fn run(url: &str, mut pipe: std::fs::File, shared: &Shared) {
+fn fetch_now_playing(url: &str) -> Result<Option<LiveMeta>, u16> {
+    let output = Command::new(curl())
+        .args(["--silent", "--max-redirs", "0", "--proto", "=http,https"])
+        .args(["--connect-timeout", "5", "--max-time", "8"])
+        .args(["--max-filesize", "65536", "--user-agent", USER_AGENT])
+        .args(["--write-out", "\n%{http_code}", "--", url])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .map_err(|_| 0u16)?;
+    let raw = output.stdout;
+    let split = raw.iter().rposition(|&b| b == b'\n').unwrap_or(raw.len());
+    let body = &raw[..split];
+    let code_str = if split < raw.len() {
+        String::from_utf8_lossy(&raw[split + 1..])
+    } else {
+        std::borrow::Cow::Borrowed("")
+    };
+    let status = code_str.trim().parse::<u16>().unwrap_or(0);
+    if status == 404 || status == 410 {
+        return Err(status);
+    }
+    if !(200..300).contains(&status) {
+        return Ok(None);
+    }
+    Ok(parse_now_playing_json(body))
+}
+
+fn run_meta_poller(shared: &Shared) {
+    let mut last_seq = 0u64;
+    while !shared.stop.load(Ordering::SeqCst) {
+        let should_poll = matches!(
+            shared.state.lock().ok().as_deref(),
+            Some(StreamState::Playing)
+        );
+        if should_poll {
+            let url = shared.active_base_url.lock().ok().and_then(|u| u.clone());
+            if let Some(url) = url {
+                match fetch_now_playing(&url) {
+                    Ok(Some(meta)) => {
+                        if let Ok(mut slot) = shared.meta.lock() {
+                            *slot = Some(meta);
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(404 | 410) => return,
+                    Err(_) => {}
+                }
+            }
+        }
+        let (lock, cvar) = &shared.meta_signal;
+        if let Ok(guard) = lock.lock() {
+            if *guard == last_seq && !shared.stop.load(Ordering::SeqCst) {
+                let (guard, _) = cvar
+                    .wait_timeout(guard, META_POLL_INTERVAL)
+                    .unwrap_or_else(|e| e.into_inner());
+                last_seq = *guard;
+            } else {
+                last_seq = *guard;
+            }
+        }
+    }
+}
+
+fn run(url: &str, opts: StreamOptions, mut pipe: std::fs::File, shared: &Shared) {
     let set = |state: StreamState| {
         if let Ok(mut s) = shared.state.lock() {
             *s = state;
         }
     };
-    let mut url = url.to_owned();
+    let primary = resolve_stream_url(url);
+    let fallback = opts
+        .fallback_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|fb| http_url(fb))
+        .map(resolve_stream_url);
+    let mut current_url = primary.clone();
+    let mut tried_fallback = false;
     let mut failures = 0usize;
     let mut playlist_hops = 0;
     while !shared.stop.load(Ordering::SeqCst) {
-        let outcome = receive(&url, &mut pipe, shared);
+        if let Ok(mut base) = shared.active_base_url.lock() {
+            *base = now_playing_url(&current_url);
+        }
+        let outcome = receive(&current_url, &mut pipe, shared);
         if shared.stop.load(Ordering::SeqCst) {
             return;
         }
         match outcome {
             Receive::Playlist(next) if playlist_hops < 3 => {
                 playlist_hops += 1;
-                url = next;
+                current_url = next;
                 continue;
             }
             Receive::Playlist(_) => {
@@ -671,20 +938,49 @@ fn run(url: &str, mut pipe: std::fs::File, shared: &Shared) {
                     "The station's address leads nowhere.".into(),
                 ))
             }
-            Receive::Unsupported(reason) => return set(StreamState::Failed(reason)),
             Receive::PipeClosed => return,
+            Receive::Unsupported(reason) => {
+                if !tried_fallback {
+                    if let Some(fb) = &fallback {
+                        tried_fallback = true;
+                        playlist_hops = 0;
+                        current_url = fb.clone();
+                        continue;
+                    }
+                }
+                return set(StreamState::Failed(reason));
+            }
             // A session that played for a while starts the back-off over.
-            Receive::Ended { played } if played > Duration::from_secs(30) => failures = 0,
-            Receive::Ended { .. } => {}
+            Receive::Ended { played } if played > Duration::from_secs(30) => {
+                failures = 0;
+            }
+            Receive::Ended { .. } => {
+                if !tried_fallback {
+                    if let Some(fb) = &fallback {
+                        tried_fallback = true;
+                        playlist_hops = 0;
+                        current_url = fb.clone();
+                        continue;
+                    }
+                }
+            }
+        }
+        if !opts.auto_reconnect {
+            return set(StreamState::Failed("Stream disconnected.".into()));
         }
         if failures >= BACKOFF_S.len() {
             return set(StreamState::Failed("The station isn't reachable.".into()));
+        }
+        if let Ok(mut slot) = shared.meta.lock() {
+            *slot = None;
         }
         set(StreamState::Reconnecting {
             attempt: failures as u32 + 1,
         });
         let until = Instant::now() + Duration::from_secs(BACKOFF_S[failures]);
         failures += 1;
+        tried_fallback = false;
+        current_url = primary.clone();
         while Instant::now() < until && !shared.stop.load(Ordering::SeqCst) {
             std::thread::sleep(Duration::from_millis(100));
         }
@@ -787,6 +1083,7 @@ fn receive(url: &str, pipe: &mut std::fs::File, shared: &Shared) -> Receive {
             if let Ok(mut title) = shared.title.lock() {
                 *title = filter.title.clone();
             }
+            shared.notify_meta();
         }
         if audio.is_empty() {
             continue;
@@ -800,6 +1097,7 @@ fn receive(url: &str, pipe: &mut std::fs::File, shared: &Shared) -> Receive {
             if let Ok(mut state) = shared.state.lock() {
                 *state = StreamState::Playing;
             }
+            shared.notify_meta();
         }
     }
     finish(shared);
@@ -1040,6 +1338,7 @@ pub fn stations(value: &serde_json::Value) -> Vec<Station> {
                 countrycode: text("countrycode").chars().take(2).collect(),
                 votes: s["votes"].as_u64().unwrap_or(0).min(u32::MAX as u64) as u32,
                 clicks: s["clickcount"].as_u64().unwrap_or(0).min(u32::MAX as u64) as u32,
+                ..Default::default()
             })
         })
         .collect()
@@ -1427,5 +1726,230 @@ mod tests {
         file.read_exact(&mut audio).unwrap();
         eprintln!("state {:?}, title {:?}", stream.state(), stream.title());
         assert_eq!(stream.state(), StreamState::Playing);
+    }
+
+    #[test]
+    fn subwave_url_resolution_and_options_default() {
+        assert_eq!(
+            resolve_stream_url("https://radio.homeport.fyi"),
+            "https://radio.homeport.fyi/stream.mp3"
+        );
+        assert_eq!(
+            resolve_stream_url("https://radio.homeport.fyi/"),
+            "https://radio.homeport.fyi/stream.mp3"
+        );
+        assert_eq!(
+            resolve_stream_url("https://radio.homeport.fyi/listen.pls"),
+            "https://radio.homeport.fyi/listen.pls"
+        );
+        assert_eq!(
+            resolve_stream_url("http://10.10.10.10:8000/stream.mp3"),
+            "http://10.10.10.10:8000/stream.mp3"
+        );
+        assert_eq!(
+            now_playing_url("https://radio.homeport.fyi/stream.mp3").as_deref(),
+            Some("https://radio.homeport.fyi/api/now-playing")
+        );
+        assert_eq!(
+            now_playing_url("http://10.10.10.10:8000/listen.pls").as_deref(),
+            Some("http://10.10.10.10:8000/api/now-playing")
+        );
+        assert_eq!(now_playing_url("fm:101500"), None);
+        assert_eq!(
+            StreamOptions::default(),
+            StreamOptions {
+                fallback_url: None,
+                auto_reconnect: true,
+                subwave_now_playing: false,
+            }
+        );
+    }
+
+    #[test]
+    fn parse_now_playing_extracts_only_whitelisted_fields() {
+        let sample = br#"{
+            "nowPlaying": {
+                "title": "Lately",
+                "artist": "RUFUS DU SOL",
+                "album": "Inhale / Exhale",
+                "subsonic_id": "secret-id"
+            },
+            "dj": {
+                "name": "Mateo",
+                "tagline": "Late night electronics",
+                "station": "Homeport Radio"
+            },
+            "activeShow": { "name": "Midnight Drive" },
+            "context": { "weather": { "location": "Private Home Address" } },
+            "timezone": "America/Los_Angeles"
+        }"#;
+        let meta = parse_now_playing_json(sample).expect("parsed meta");
+        assert_eq!(
+            meta,
+            LiveMeta {
+                title: "Lately".into(),
+                artist: "RUFUS DU SOL".into(),
+                album: "Inhale / Exhale".into(),
+                dj_name: "Mateo".into(),
+                dj_tagline: "Late night electronics".into(),
+                dj_station: "Homeport Radio".into(),
+                show_name: "Midnight Drive".into(),
+            }
+        );
+        assert_eq!(parse_now_playing_json(br#"{"context":{"x":1}}"#), None);
+    }
+
+    #[test]
+    fn subwave_now_playing_poller_updates_meta_and_ignores_private_fields() {
+        let _turn = STREAMS.lock().unwrap_or_else(|e| e.into_inner());
+        use std::net::TcpListener;
+        if !Path::new(&curl()).exists() {
+            return;
+        }
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_srv = stop.clone();
+        let saw_stream_mp3 = Arc::new(AtomicBool::new(false));
+        let saw_stream_srv = saw_stream_mp3.clone();
+        let server = std::thread::spawn(move || {
+            listener.set_nonblocking(true).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !stop_srv.load(Ordering::SeqCst) && Instant::now() < deadline {
+                let Ok((mut socket, _)) = listener.accept() else {
+                    std::thread::sleep(Duration::from_millis(10));
+                    continue;
+                };
+                let _ = socket.set_nonblocking(false);
+                let _ = socket.set_read_timeout(Some(Duration::from_secs(2)));
+                let mut req = [0u8; 2048];
+                let Ok(n) = socket.read(&mut req) else {
+                    continue;
+                };
+                let req_str = String::from_utf8_lossy(&req[..n]);
+                let first_line = req_str.lines().next().unwrap_or("");
+                if first_line.starts_with("GET /api/now-playing") {
+                    let body = br#"{"nowPlaying":{"title":"Lately","artist":"RUFUS DU SOL","album":"Inhale / Exhale"},"dj":{"name":"Mateo","tagline":"Night","station":"Homeport Radio"},"activeShow":{"name":"Homeport Radio"},"context":{"weather":{"location":"Private"}}}"#;
+                    let resp = format!(
+                        "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = socket.write_all(resp.as_bytes());
+                    let _ = socket.write_all(body);
+                } else if first_line.starts_with("GET /stream.mp3") {
+                    saw_stream_srv.store(true, Ordering::SeqCst);
+                    let stop_conn = stop_srv.clone();
+                    std::thread::spawn(move || {
+                        let _ = socket.write_all(
+                            b"HTTP/1.0 200 OK\r\nContent-Type: audio/mpeg\r\nicy-metaint: 512\r\n\r\n",
+                        );
+                        let _ = socket.write_all(&[0x11u8; 512]);
+                        let mut meta = b"StreamTitle='RUFUS DU SOL - Lately';".to_vec();
+                        meta.resize(48, 0);
+                        let _ = socket.write_all(&[3]);
+                        let _ = socket.write_all(&meta);
+                        while !stop_conn.load(Ordering::SeqCst) {
+                            if socket.write_all(&[0x11u8; 512]).is_err() {
+                                break;
+                            }
+                            let _ = socket.write_all(&[0]);
+                            std::thread::sleep(Duration::from_millis(50));
+                        }
+                    });
+                }
+            }
+        });
+
+        let stream = Stream::start_with(
+            &format!("http://127.0.0.1:{port}"),
+            StreamOptions {
+                fallback_url: None,
+                auto_reconnect: false,
+                subwave_now_playing: true,
+            },
+        )
+        .unwrap();
+        let mut file = std::fs::File::from(stream.reader().try_clone_to_owned().unwrap());
+        let mut buf = [0u8; 512];
+        file.read_exact(&mut buf).unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut got = None;
+        while Instant::now() < deadline {
+            if let Some(m) = live_meta() {
+                got = Some(m);
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        stop.store(true, Ordering::SeqCst);
+        drop(stream);
+        let _ = server.join();
+
+        assert!(saw_stream_mp3.load(Ordering::SeqCst), "bare URL must resolve to /stream.mp3");
+        let meta = got.expect("expected live_meta from /api/now-playing");
+        assert_eq!(meta.title, "Lately");
+        assert_eq!(meta.artist, "RUFUS DU SOL");
+        assert_eq!(meta.dj_name, "Mateo");
+        assert_eq!(meta.show_name, "Homeport Radio");
+    }
+
+    #[test]
+    fn stream_fallback_url_and_no_auto_reconnect() {
+        let _turn = STREAMS.lock().unwrap_or_else(|e| e.into_inner());
+        use std::net::TcpListener;
+        if !Path::new(&curl()).exists() {
+            return;
+        }
+        let primary = TcpListener::bind("127.0.0.1:0").unwrap();
+        let primary_port = primary.local_addr().unwrap().port();
+        let fallback = TcpListener::bind("127.0.0.1:0").unwrap();
+        let fallback_port = fallback.local_addr().unwrap().port();
+
+        let p_srv = std::thread::spawn(move || {
+            let (mut socket, _) = primary.accept().unwrap();
+            let mut req = [0u8; 1024];
+            let _ = socket.read(&mut req);
+            let _ = socket.write_all(b"HTTP/1.0 503 Service Unavailable\r\nContent-Type: text/plain\r\n\r\noffline");
+        });
+        let f_srv = std::thread::spawn(move || {
+            let (mut socket, _) = fallback.accept().unwrap();
+            let mut req = [0u8; 1024];
+            let _ = socket.read(&mut req);
+            let _ = socket.write_all(b"HTTP/1.0 200 OK\r\nContent-Type: audio/mpeg\r\n\r\n");
+            let _ = socket.write_all(&[b'F'; 1000]);
+        });
+
+        let stream = Stream::start_with(
+            &format!("http://127.0.0.1:{primary_port}/stream.mp3"),
+            StreamOptions {
+                fallback_url: Some(format!("http://127.0.0.1:{fallback_port}/stream.mp3")),
+                auto_reconnect: false,
+                subwave_now_playing: false,
+            },
+        )
+        .unwrap();
+        let mut file = std::fs::File::from(stream.reader().try_clone_to_owned().unwrap());
+        let mut received = vec![0u8; 1000];
+        file.read_exact(&mut received).unwrap();
+        assert!(received.iter().all(|&b| b == b'F'), "must fail over to fallback_url");
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut final_state = stream.state();
+        while Instant::now() < deadline {
+            final_state = stream.state();
+            if matches!(final_state, StreamState::Failed(_)) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(
+            final_state,
+            StreamState::Failed("Stream disconnected.".into()),
+            "auto_reconnect=false must stop immediately on disconnect"
+        );
+        let _ = p_srv.join();
+        let _ = f_srv.join();
+        drop(stream);
     }
 }

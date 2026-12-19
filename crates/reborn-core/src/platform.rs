@@ -1060,6 +1060,32 @@ pub struct NavidromeStatus {
     pub plan: NavidromePlan,
 }
 
+/// One configured SUB/WAVE station entry from `/data/subwave/config.toml`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SubwaveStationConfig {
+    pub name: String,
+    pub url: String,
+    pub fallback_url: String,
+}
+
+/// SUB/WAVE radio settings and configured stations reported by `y2-companion radio status`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SubwaveStatus {
+    pub auto_reconnect: bool,
+    pub tailscale_connected: bool,
+    pub stations: Vec<SubwaveStationConfig>,
+}
+
+impl Default for SubwaveStatus {
+    fn default() -> Self {
+        Self {
+            auto_reconnect: true,
+            tailscale_connected: false,
+            stations: Vec::new(),
+        }
+    }
+}
+
 /// Presented Home Lab state owned by `PlatformState`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HomeLabState {
@@ -1073,4 +1099,6 @@ pub struct HomeLabState {
     pub ssh: SshStatus,
     pub navidrome_observed: bool,
     pub navidrome: NavidromeStatus,
+    pub radio_observed: bool,
+    pub radio: SubwaveStatus,
 }

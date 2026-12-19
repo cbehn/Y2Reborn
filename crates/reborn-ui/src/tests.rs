@@ -5199,6 +5199,7 @@ fn radio_menu_lists_own_and_directory_sources_and_explains_wifi() {
     assert_eq!(
         labels,
         [
+            "SUB/WAVE",
             "Favorites",
             "Popular",
             "Countries",
@@ -5286,7 +5287,7 @@ fn radio_offers_fm_and_internet_where_the_player_has_fm() {
     };
     // No tuner, or FM switched off in Customize: Radio is the internet stations' menu itself.
     assert!(!keys(&ui, &m).contains(&"radio_fm".to_owned()));
-    assert_eq!(keys(&ui, &m)[0], "radio_favorites");
+    assert_eq!(keys(&ui, &m)[0], "radio_subwave");
     for (view, detail) in [
         (FmView::NeedsFirmware, "Needs the tuner firmware"),
         (FmView::NotScanned, "Search for stations"),
@@ -5299,24 +5300,33 @@ fn radio_offers_fm_and_internet_where_the_player_has_fm() {
         let row = rows.iter().find(|r| r.key == "radio_fm").expect("FM row");
         assert_eq!(row.label, "FM Radio");
         assert_eq!(row.secondary, detail);
-        // With FM, Radio is the choice between its two kinds and nothing else.
-        assert_eq!(keys(&ui, &m), ["radio_fm", "radio_internet"]);
+        // With FM, Radio lists SUB/WAVE plus the choice between FM and Internet Radio.
+        assert_eq!(
+            keys(&ui, &m),
+            ["radio_subwave", "radio_fm", "radio_internet"]
+        );
     }
     // FM needs no internet: offline, Wi-Fi is asked for below Internet Radio only.
     ui.radio.online = false;
-    assert_eq!(keys(&ui, &m), ["radio_fm", "radio_internet"]);
+    assert_eq!(
+        keys(&ui, &m),
+        ["radio_subwave", "radio_fm", "radio_internet"]
+    );
     assert_eq!(select_key(&mut ui, &mut m, "radio_internet"), Effect::None);
     assert_eq!(
         (m.screen, m.navigation.filter.as_str()),
         (Screen::Radio, crate::RADIO_INTERNET)
     );
     assert_eq!(crate::screens::screen_title(&m), "Internet Radio");
-    assert_eq!(keys(&ui, &m)[..2], ["radio_wifi", "radio_favorites"]);
+    assert_eq!(keys(&ui, &m)[..2], ["radio_wifi", "radio_subwave"]);
     assert!(!keys(&ui, &m).contains(&"radio_fm".to_owned()));
     // Back is Radio's choice again.
     let tracks = m.library.tracks.clone();
     ui.action(&mut m, &tracks, Action::Back);
-    assert_eq!(keys(&ui, &m), ["radio_fm", "radio_internet"]);
+    assert_eq!(
+        keys(&ui, &m),
+        ["radio_subwave", "radio_fm", "radio_internet"]
+    );
     // The switch in Customize, and the row on the page of a search that found nothing.
     select_key(&mut ui, &mut m, "radio_fm");
     ui.radio.set_stations_in_order(vec![]);
@@ -10202,4 +10212,75 @@ fn home_header_shows_y2allen_and_platform_release_version() {
     assert!(with_release.contains("Y2Allen"), "{with_release}");
     assert!(with_release.contains("0.1.1.0"), "{with_release}");
     assert!(!with_release.contains("Reborn"), "{with_release}");
+}
+
+#[test]
+fn subwave_radio_empty_state_settings_and_now_playing_lines() {
+    let mut ui = radios();
+    let mut m = app(Screen::Radio);
+    assert_eq!(
+        select_key(&mut ui, &mut m, "radio_subwave"),
+        Effect::Radio(RadioRequest::Subwave)
+    );
+    ui.radio.loading = false;
+    ui.radio.stations.clear();
+    let empty = crate::pages::page(&ui, &m, &[]);
+    assert!(empty.rows.iter().any(|r| r.key == "homelab_setup_radio"));
+    assert!(empty
+        .rows
+        .iter()
+        .any(|r| r.label == "Configure Stations (QR)"));
+
+    // Settings → Home Lab → Home Lab Status → Radio Settings
+    m.screen = Screen::HomeLab;
+    m.navigation.filter = crate::pages::HOMELAB_STATUS.into();
+    let status = crate::pages::page(&ui, &m, &[]);
+    assert!(status.rows.iter().any(|r| r.key == "homelab_radio"));
+
+    m.navigation.filter = crate::pages::HOMELAB_RADIO.into();
+    m.platform.homelab.radio.auto_reconnect = true;
+    let settings = crate::pages::page(&ui, &m, &[]);
+    assert_eq!(settings.rows[0].label, "Auto-Reconnect on Dropout");
+    assert_eq!(settings.rows[0].kind, RowKind::Toggle(true));
+    assert_eq!(settings.rows[1].label, "Configure Stations (QR)");
+    assert_eq!(settings.rows[1].key, "homelab_setup_radio");
+
+    // Now Playing lines with SUB/WAVE live metadata
+    let st = reborn_core::RadioStation {
+        name: "Homeport Radio".into(),
+        url: "https://radio.homeport.fyi".into(),
+        codec: "MP3".into(),
+        subwave: true,
+        ..Default::default()
+    };
+    let mut track = Track::radio(&st);
+    track.artist = "Reconnecting… (try 1)".into();
+    ui.radio.now = Some(st);
+    ui.radio.song = None;
+    ui.radio.subwave_meta = None;
+    assert_eq!(
+        crate::views_playing::lines(&ui, &track),
+        (
+            "Homeport Radio".into(),
+            "Reconnecting… (try 1)".into(),
+            String::new()
+        )
+    );
+
+    ui.radio.subwave_meta = Some(crate::RadioLiveMeta {
+        title: "Lately".into(),
+        artist: "RUFUS DU SOL".into(),
+        album: "Inhale / Exhale".into(),
+        dj_name: "Mateo".into(),
+        dj_tagline: String::new(),
+        show_name: "Homeport Radio".into(),
+    });
+    assert_eq!(
+        crate::views_playing::lines(&ui, &track),
+        (
+            "Lately".into(),
+            "RUFUS DU SOL".into(),
+            "Homeport Radio · DJ Mateo".into()
+        )
+    );
 }

@@ -11,6 +11,7 @@ pub(crate) const HOMELAB_SSH_QR: &str = "ssh_qr";
 pub(crate) const HOMELAB_NAVIDROME: &str = "navidrome";
 pub(crate) const HOMELAB_NAVIDROME_PROMPT: &str = "navidrome_prompt";
 pub(crate) const HOMELAB_NAVIDROME_FORCE_WARN: &str = "navidrome_force_warn";
+pub(crate) const HOMELAB_RADIO: &str = "radio";
 
 /// Short value summary shown on the Settings root row.
 pub(super) fn summary(m: &AppModel) -> String {
@@ -88,6 +89,22 @@ pub(super) fn navidrome_summary(m: &AppModel) -> String {
     "Ready".into()
 }
 
+/// Short value summary for Settings → Home Lab → Radio.
+pub(super) fn radio_summary(m: &AppModel) -> String {
+    let hl = &m.platform.homelab;
+    if !hl.radio_observed {
+        return String::new();
+    }
+    let count = hl.radio.stations.len();
+    if count == 0 {
+        "Setup".into()
+    } else if count == 1 {
+        "1 stn".into()
+    } else {
+        format!("{count} stn")
+    }
+}
+
 /// Build the `Screen::HomeLab` page for the active navigation filter.
 pub(super) fn page(ui: &Ui, m: &AppModel) -> Page {
     match m.navigation.filter.as_str() {
@@ -101,6 +118,7 @@ pub(super) fn page(ui: &Ui, m: &AppModel) -> Page {
         HOMELAB_NAVIDROME => navidrome_page(m),
         HOMELAB_NAVIDROME_PROMPT => navidrome_prompt_page(m),
         HOMELAB_NAVIDROME_FORCE_WARN => navidrome_force_warn_page(),
+        HOMELAB_RADIO => radio_page(m),
         _ => hub_page(m),
     }
 }
@@ -145,6 +163,8 @@ fn status_page(m: &AppModel) -> Page {
             rows: vec![
                 row("Refresh", "homelab_status_refresh", ""),
                 row("Cron Jobs", "homelab_cron", cron_val).with_kind(RowKind::Chevron),
+                row("Radio Settings", "homelab_radio", radio_summary(m))
+                    .with_kind(RowKind::Chevron),
             ],
             ..Default::default()
         };
@@ -203,6 +223,7 @@ fn status_page(m: &AppModel) -> Page {
         rows: vec![
             row("Refresh Status", "homelab_status_refresh", ""),
             row("Cron Jobs", "homelab_cron", cron_val).with_kind(RowKind::Chevron),
+            row("Radio Settings", "homelab_radio", radio_summary(m)).with_kind(RowKind::Chevron),
         ],
         ..Default::default()
     }
@@ -613,6 +634,33 @@ fn navidrome_force_warn_page() -> Page {
         rows: vec![
             row("Confirm Forced Sync", "nav_sync_force", ""),
             row("Cancel", "back", ""),
+        ],
+        ..Default::default()
+    }
+}
+
+fn radio_page(m: &AppModel) -> Page {
+    let radio = &m.platform.homelab.radio;
+    let mut facts = Vec::new();
+    if radio.stations.is_empty() {
+        facts.push(("Stations".into(), "None configured".into()));
+    } else {
+        for (i, st) in radio.stations.iter().enumerate() {
+            let label = if st.name.is_empty() {
+                format!("Station {}", i + 1)
+            } else {
+                st.name.clone()
+            };
+            facts.push((label, st.url.clone()));
+        }
+    }
+    Page {
+        facts,
+        rows: vec![
+            row("Auto-Reconnect on Dropout", "radio_auto_reconnect", "")
+                .with_kind(RowKind::Toggle(radio.auto_reconnect)),
+            row("Configure Stations (QR)", "homelab_setup_radio", "Phone")
+                .with_kind(RowKind::Chevron),
         ],
         ..Default::default()
     }

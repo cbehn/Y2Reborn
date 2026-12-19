@@ -440,6 +440,31 @@ pub(crate) fn lines(ui: &Ui, t: &Track) -> (String, String, String) {
     let radio = t.is_radio();
     let station = ui.radio.now.as_ref().filter(|_| radio);
     let song = ui.radio.song.as_ref().filter(|_| radio);
+    let subwave = ui.radio.subwave_meta.as_ref().filter(|_| radio);
+    if let (Some(s), Some(meta)) = (station, subwave) {
+        let title = if !meta.title.is_empty() {
+            meta.title.clone()
+        } else {
+            s.name.clone()
+        };
+        let second = if !meta.artist.is_empty() {
+            meta.artist.clone()
+        } else if !meta.dj_name.is_empty() {
+            format!("DJ {}", meta.dj_name)
+        } else {
+            s.name.clone()
+        };
+        let mut third_parts = Vec::new();
+        if !meta.show_name.is_empty() {
+            third_parts.push(meta.show_name.clone());
+        } else if !s.name.is_empty() && second != s.name && title != s.name {
+            third_parts.push(s.name.clone());
+        }
+        if !meta.dj_name.is_empty() && second != format!("DJ {}", meta.dj_name) {
+            third_parts.push(format!("DJ {}", meta.dj_name));
+        }
+        return (title, second, third_parts.join(" · "));
+    }
     match (station, song) {
         (Some(s), Some((title, artist))) => (
             title.clone(),
@@ -460,7 +485,9 @@ pub(crate) fn lines(ui: &Ui, t: &Track) -> (String, String, String) {
         ),
         (Some(s), None) => (
             s.name.clone(),
-            {
+            if !t.artist.is_empty() {
+                t.artist.clone()
+            } else {
                 let genres = s.genres(3).join(", ");
                 if genres.is_empty() {
                     "Live".to_owned()

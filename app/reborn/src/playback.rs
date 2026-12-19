@@ -77,12 +77,23 @@ struct BoundDecoder {
     _source: Source,
 }
 impl BoundDecoder {
+    #[cfg(test)]
     fn open(
         track: &Track,
         music: &std::path::Path,
         spec: OutputSpec,
         dsp: DspConfig,
         cancel: Cancel,
+    ) -> Result<Self, String> {
+        Self::open_with_radio(track, music, spec, dsp, cancel, None)
+    }
+    fn open_with_radio(
+        track: &Track,
+        music: &std::path::Path,
+        spec: OutputSpec,
+        dsp: DspConfig,
+        cancel: Cancel,
+        radio_opts: Option<reborn_platform::radio::StreamOptions>,
     ) -> Result<Self, String> {
         if track.is_radio() && reborn_platform::fm::is_fm(&track.path.to_string_lossy()) {
             // The tuner's sound as a WAV stream through the same decoder.
@@ -98,7 +109,8 @@ impl BoundDecoder {
         }
         if track.is_radio() {
             let url = track.path.to_string_lossy();
-            let stream = reborn_platform::radio::Stream::start(&url)
+            let opts = radio_opts.unwrap_or_default();
+            let stream = reborn_platform::radio::Stream::start_with(&url, opts)
                 .map_err(|e| format!("radio station could not start: {e}"))?;
             let decoder = Decoder::open_stream(stream.reader(), spec, dsp, cancel).map_err(
                 |e| match stream.state() {
@@ -168,6 +180,7 @@ struct Job {
     generation: u64,
     id: u64,
     cancel: Cancel,
+    radio_opts: Option<reborn_platform::radio::StreamOptions>,
 }
 /// What follows the song playing, sent while it plays (a queue edit, the
 /// next song reached): the decoder takes it at its next block instead of the
@@ -260,6 +273,8 @@ pub struct Playback {
     observer: Observer,
     /// The music's loudness as the output plays it (the wave, Beta 8.38).
     levels: crate::meter::Shared,
+    /// Per-stream options for the next radio station load.
+    radio_opts: Option<reborn_platform::radio::StreamOptions>,
 }
 
 /* Keep every queued PCM block within the direct ALSA writer's byte limit.
@@ -410,7 +425,15 @@ impl Playback {
             state,
             observer: state_observer,
             levels,
+            radio_opts: None,
         })
+    }
+    /// Set stream options (fallback URL, auto-reconnect, SUB/WAVE metadata) for the next radio load.
+    pub(crate) fn set_radio_options(
+        &mut self,
+        opts: Option<reborn_platform::radio::StreamOptions>,
+    ) {
+        self.radio_opts = opts;
     }
     /// The music's loudness as heard now (none while nothing plays).
     pub fn heard(&self) -> Option<reborn_ui::Levels> {
@@ -517,6 +540,7 @@ impl Playback {
             generation,
             id,
             cancel: cancel.clone(),
+            radio_opts: self.radio_opts.clone(),
         });
         match self.sink.try_send(SinkCommand::Open {
             generation,

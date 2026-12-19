@@ -20,6 +20,7 @@ pub fn stations() -> Vec<reborn_core::RadioStation> {
             countrycode: "CH".into(),
             votes: 4210,
             clicks: 2380,
+            ..Default::default()
         },
         reborn_core::RadioStation {
             uuid: "b".into(),
@@ -35,6 +36,7 @@ pub fn stations() -> Vec<reborn_core::RadioStation> {
             countrycode: "FR".into(),
             votes: 9120,
             clicks: 5021,
+            ..Default::default()
         },
         reborn_core::RadioStation {
             uuid: "c".into(),
@@ -50,6 +52,7 @@ pub fn stations() -> Vec<reborn_core::RadioStation> {
             countrycode: "US".into(),
             votes: 15400,
             clicks: 3900,
+            ..Default::default()
         },
         reborn_core::RadioStation {
             uuid: "d".into(),
@@ -65,6 +68,7 @@ pub fn stations() -> Vec<reborn_core::RadioStation> {
             countrycode: "GB".into(),
             votes: 7300,
             clicks: 8800,
+            ..Default::default()
         },
     ]
 }

@@ -160,7 +160,20 @@ impl Ui {
                 self.flash("FM Radio is hidden. Settings › Customize › Browsing brings it back.");
                 Effect::Radio(RadioRequest::FmShow(false))
             }
+            "radio_subwave" => list(m, self, "SUB/WAVE", RadioRequest::Subwave),
             "radio_favorites" => list(m, self, "Favorites", RadioRequest::Favorites),
+            "homelab_setup_radio" => {
+                Self::go(m, Screen::HomeLab, pages::HOMELAB_SETUP);
+                Effect::Platform(PlatformTask::HomeLabSetupRadio)
+            }
+            "homelab_radio" => {
+                Self::go(m, Screen::HomeLab, pages::HOMELAB_RADIO);
+                Effect::Platform(PlatformTask::HomeLabRadioStatus)
+            }
+            "homelab_tailscale" => {
+                Self::go(m, Screen::HomeLab, pages::HOMELAB_TAILSCALE);
+                Effect::Platform(PlatformTask::HomeLabTailscaleStatus)
+            }
             "radio_own" => list(m, self, "My Stations", RadioRequest::Own),
             "radio_popular" => list(m, self, "Popular", RadioRequest::Popular),
             "radio_countries" => categories(m, self, false),

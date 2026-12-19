@@ -584,6 +584,11 @@ impl Runtime {
                     p.homelab.navidrome_observed = true;
                     p.failure = None;
                 }
+                Ok(HomeLabReply::Radio(radio)) => {
+                    p.homelab.radio = radio;
+                    p.homelab.radio_observed = true;
+                    p.failure = None;
+                }
                 Err(error) => {
                     p.failure = Some(error.clone());
                     if task == PlatformTask::HomeLabTailscaleLogin
