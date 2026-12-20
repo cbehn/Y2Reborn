@@ -1086,6 +1086,73 @@ impl Default for SubwaveStatus {
     }
 }
 
+/// One unlocked surprise drop returned by `y2-companion gifts check|list`.
+/// Locked drops NEVER cross this boundary.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct UnlockedDrop {
+    pub drop_id: String,
+    pub revision: u32,
+    pub kind: String,
+    pub title: String,
+    pub subtitle: String,
+    pub liner_note: String,
+    pub banner_path: String,
+    pub accent_hex: String,
+    pub unlocked_at_epoch: u64,
+    pub unlocked_label: String,
+    pub seen: bool,
+    pub track_count: usize,
+    pub playlist_path: String,
+    pub skin_id: String,
+    pub skin_name: String,
+}
+
+impl UnlockedDrop {
+    /// Parse `#RRGGBB` accent hex to RGBA (`0xRRGGBBFF`), defaulting to Vice pink.
+    pub fn accent_rgba(&self) -> u32 {
+        let hex = self.accent_hex.trim().trim_start_matches('#');
+        if hex.len() == 6 {
+            if let Ok(rgb) = u32::from_str_radix(hex, 16) {
+                return (rgb << 8) | 0xFF;
+            }
+        }
+        0xFF5E_A8FF
+    }
+}
+
+/// Spoiler-safe snapshot of unlocked surprise drops only.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GiftsState {
+    pub observed: bool,
+    pub time_valid: bool,
+    pub newly_unlocked: usize,
+    pub drops: Vec<UnlockedDrop>,
+}
+
+impl GiftsState {
+    pub fn has_unlocked(&self) -> bool {
+        !self.drops.is_empty()
+    }
+
+    pub fn unseen_count(&self) -> usize {
+        self.drops.iter().filter(|d| !d.seen).count()
+    }
+
+    pub fn first_unseen(&self) -> Option<&UnlockedDrop> {
+        self.drops.iter().find(|d| !d.seen)
+    }
+
+    pub fn by_id(&self, drop_id: &str) -> Option<&UnlockedDrop> {
+        self.drops.iter().find(|d| d.drop_id == drop_id)
+    }
+
+    pub fn mark_seen_local(&mut self, drop_id: &str) {
+        if let Some(d) = self.drops.iter_mut().find(|d| d.drop_id == drop_id) {
+            d.seen = true;
+        }
+    }
+}
+
 /// Presented Home Lab state owned by `PlatformState`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HomeLabState {
@@ -1101,4 +1168,5 @@ pub struct HomeLabState {
     pub navidrome: NavidromeStatus,
     pub radio_observed: bool,
     pub radio: SubwaveStatus,
+    pub gifts: GiftsState,
 }

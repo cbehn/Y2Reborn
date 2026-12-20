@@ -274,6 +274,33 @@ pub fn boot_transition(ui: Vec<Quad>, remaining: f32) -> Vec<Quad> {
     quads
 }
 
+/// Dissolve a custom `/data/boot/splash.png` texture (`Tex::Video`) into the first UI frame.
+pub fn boot_transition_image(ui: Vec<Quad>, remaining: f32) -> Vec<Quad> {
+    let t = 1. - remaining.clamp(0., 1.);
+    let reveal = smooth((t - 0.15) / 0.85);
+    let alpha = ((1. - reveal).clamp(0., 1.) * 255.).round() as u32;
+    let mut quads = ui;
+    if alpha >= 255 {
+        for q in &mut quads {
+            q.focus_target = false;
+        }
+    }
+    if alpha > 0 {
+        quads.push(Quad::rect(
+            0.,
+            0.,
+            WIDTH,
+            HEIGHT,
+            (color::BG & 0xFFFF_FF00) | alpha,
+        ));
+        quads.push(Quad {
+            tex: reborn_graphics::Tex::Video,
+            ..Quad::rect(0., 0., WIDTH, HEIGHT, 0xFFFF_FF00 | alpha)
+        });
+    }
+    quads
+}
+
 /// Cover `quads` with the background at `alpha` (0 transparent, 1 opaque).
 pub fn with_overlay(mut quads: Vec<Quad>, alpha: f32) -> Vec<Quad> {
     let a = (alpha.clamp(0., 1.) * 255.).round() as u32;

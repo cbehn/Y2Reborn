@@ -338,7 +338,9 @@ fn execute(task: PlatformTask) -> Reply {
         | HomeLabNavidromeCancel
         | HomeLabRadioStatus
         | HomeLabRadioSetAutoReconnect(_)
-        | HomeLabSetupRadio => return Reply::HomeLab(task, execute_homelab(task)),
+        | HomeLabSetupRadio
+        | HomeLabGiftsCheck
+        | HomeLabGiftsList => return Reply::HomeLab(task, execute_homelab(task)),
     };
     Reply::Operation(
         task,
@@ -397,6 +399,12 @@ fn execute_homelab(task: PlatformTask) -> Result<crate::homelab::HomeLabReply, S
         HomeLabSetupRadio => call(&["homelab", "setup", "start", "radio"], 10)
             .and_then(homelab::parse_setup)
             .map(HomeLabReply::Setup),
+        HomeLabGiftsCheck => call(&["homelab", "gifts", "check"], 35)
+            .and_then(homelab::parse_gifts)
+            .map(HomeLabReply::Gifts),
+        HomeLabGiftsList => call(&["homelab", "gifts", "list"], 10)
+            .and_then(homelab::parse_gifts)
+            .map(HomeLabReply::Gifts),
         HomeLabRadioStatus => call(&["homelab", "radio", "status"], 10)
             .and_then(homelab::parse_radio)
             .map(HomeLabReply::Radio),

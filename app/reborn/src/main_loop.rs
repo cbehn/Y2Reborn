@@ -307,6 +307,9 @@ pub(crate) fn run() -> Result<(), String> {
         announced_setup: false,
         asked_reports: false,
         boot_fade: reborn_ui::BOOT_FADE_FRAMES,
+        custom_splash_active: false,
+        gifts_auto_shown_id: None,
+        gifts_banner_loaded: None,
         thumbs: if headless {
             None
         } else {
@@ -393,6 +396,16 @@ pub(crate) fn run() -> Result<(), String> {
     };
     rt.model.library.shelf = books::load_shelf(&root.join("state/books.json"));
     rt.shelf_written = rt.model.library.shelf.clone();
+    if let (Some(graphics), Some(splash_path)) = (
+        rt.graphics.as_mut(),
+        reborn_platform::homelab::custom_boot_splash_path(),
+    ) {
+        if let Ok((w, h, rgba)) = reborn_media::decode_image(splash_path, 480, 360) {
+            if graphics.video(&rgba, w, h).is_ok() {
+                rt.custom_splash_active = true;
+            }
+        }
+    }
     rt.ui.radio.favorites = rt
         .radio_favorites
         .iter()
@@ -563,6 +576,7 @@ pub(crate) fn run() -> Result<(), String> {
         setup_poll: Instant::now(),
         setup_qr_filter: None,
         setup_saved_brightness: None,
+        gifts_checked_boot: false,
         last_platform_screen,
         auto_output,
     };
@@ -853,6 +867,7 @@ pub(crate) struct MainLoop {
     setup_poll: Instant,
     setup_qr_filter: Option<&'static str>,
     setup_saved_brightness: Option<u8>,
+    gifts_checked_boot: bool,
     last_platform_screen: Screen,
     auto_output: AutoOutput,
 }
@@ -1214,6 +1229,80 @@ impl MainLoop {
             }
         }
         self.poll_homelab_setup(rt);
+        self.poll_gifts(rt);
+    }
+
+    fn poll_gifts(&mut self, rt: &mut Runtime) {
+        // Trigger one unlock check after the first interactive frame finishes rendering.
+        if self.first_interactive_presented
+            && !self.gifts_checked_boot
+            && rt.platform.is_some()
+            && rt.model.platform.busy.is_none()
+        {
+            self.gifts_checked_boot = true;
+            let _ = rt.effect(Effect::Platform(
+                reborn_core::PlatformTask::HomeLabGiftsCheck,
+            ));
+        }
+
+        // Load or release the active reveal banner PNG in Tex::Video (skip while playing video).
+        let film_active = rt.model.current().is_some_and(Track::is_video);
+        let wanted_banner = if rt.model.screen == Screen::DropReveal && !film_active && !rt.custom_splash_active {
+            rt.model
+                .platform
+                .homelab
+                .gifts
+                .by_id(&rt.model.navigation.filter)
+                .map(|d| d.banner_path.clone())
+                .filter(|p| !p.is_empty())
+        } else {
+            None
+        };
+        if wanted_banner != rt.gifts_banner_loaded {
+            if let Some(ref path) = wanted_banner {
+                let loaded = rt.graphics.as_mut().is_some_and(|g| {
+                    reborn_media::decode_image(Path::new(path), 480, 360)
+                        .ok()
+                        .is_some_and(|(w, h, rgba)| g.video(&rgba, w, h).is_ok())
+                });
+                rt.ui.unlocked.has_banner.set(loaded);
+                rt.dirty.mark_render();
+            } else {
+                if !film_active && !rt.custom_splash_active {
+                    if let Some(g) = rt.graphics.as_mut() {
+                        g.forget_video();
+                    }
+                }
+                rt.ui.unlocked.has_banner.set(false);
+            }
+            rt.gifts_banner_loaded = wanted_banner;
+        }
+
+        // Auto-open the GTA VI reveal card once per unseen drop when awake and unobstructed.
+        if self.first_interactive_presented
+            && rt.boot_fade == 0
+            && !rt.model.screen_off
+            && rt.model.screen != Screen::DropReveal
+            && rt.model.navigation.modal.is_none()
+            && rt.ui.keyboard.is_none()
+            && rt.ui.alert.is_none()
+            && rt.ui.pairing.is_none()
+        {
+            if let Some(next_id) = rt
+                .model
+                .platform
+                .homelab
+                .gifts
+                .first_unseen()
+                .map(|d| d.drop_id.clone())
+            {
+                if rt.gifts_auto_shown_id.as_deref() != Some(next_id.as_str()) {
+                    rt.gifts_auto_shown_id = Some(next_id.clone());
+                    rt.ui.open_drop_reveal(&mut rt.model, &next_id, true);
+                    rt.dirty.mark_render();
+                }
+            }
+        }
     }
 
     fn poll_homelab_setup(&mut self, rt: &mut Runtime) {

@@ -32,6 +32,7 @@ impl Ui {
         let effect = self
             .lyrics_action(m, action)
             .or_else(|| self.whats_new_action(m, action))
+            .or_else(|| self.unlocked_action(m, action))
             .unwrap_or_else(|| self.action_inner(m, tracks, action));
         if matches!(effect, Effect::AdjustVolume(_)) {
             self.volume_wheel = matches!(
@@ -758,6 +759,13 @@ impl Ui {
             Self::go(m, Screen::Playlists, "");
             self.playlists.loading = !self.playlists.loaded;
             return Effect::Playlist(Box::new(reborn_core::PlaylistRequest::Refresh));
+        }
+        if key == "unlocked" {
+            return self.open_unlocked(m);
+        }
+        if let Some(drop_id) = key.strip_prefix("gift_drop:") {
+            self.open_drop_reveal(m, drop_id, false);
+            return Effect::None;
         }
         if matches!(m.screen, Screen::Playlists | Screen::Playlist) {
             return self.playlist_select(m, tracks, key);

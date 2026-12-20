@@ -37,10 +37,12 @@ impl MainLoop {
                 // The first frame is the complete boot screen over the real UI
                 // (identical to the splash's last frame); it dissolves at once.
                 // A step is only consumed once its frame was presented.
-                draw = reborn_ui::boot_transition(
-                    draw,
-                    f32::from(rt.boot_fade) / f32::from(reborn_ui::BOOT_FADE_FRAMES),
-                );
+                let remaining = f32::from(rt.boot_fade) / f32::from(reborn_ui::BOOT_FADE_FRAMES);
+                draw = if rt.custom_splash_active {
+                    reborn_ui::boot_transition_image(draw, remaining)
+                } else {
+                    reborn_ui::boot_transition(draw, remaining)
+                };
             }
             if rt.graphics.is_none() && fading {
                 rt.boot_fade -= 1;
@@ -130,6 +132,12 @@ impl MainLoop {
                 }
             }
             if rt.boot_fade == 0 && !presentation_failed {
+                if rt.custom_splash_active {
+                    if let Some(g) = rt.graphics.as_mut() {
+                        g.forget_video();
+                    }
+                    rt.custom_splash_active = false;
+                }
                 rt.dirty.rendered();
             }
         }

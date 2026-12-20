@@ -864,6 +864,10 @@ pub enum PlatformTask {
     HomeLabRadioSetAutoReconnect(bool),
     /// Start the Home Lab Setup HTTP server jumped to the `#radio` section.
     HomeLabSetupRadio,
+    /// Check time-validity gate, unlock eligible surprise drops, and list unlocked drops only.
+    HomeLabGiftsCheck,
+    /// Fast read-only list of unlocked surprise drops only.
+    HomeLabGiftsList,
 }
 
 impl PlatformTask {
@@ -1821,6 +1825,10 @@ pub enum Effect {
     ClearCache,
     PowerOff,
     Reboot,
+    /// Persist `seen = true` for an unlocked surprise drop.
+    GiftsMarkSeen(String),
+    /// Rescan installed skins and immediately apply an unlocked skin drop.
+    GiftsApplySkin(String),
     Checkpoint,
 }
 #[derive(Debug, Clone)]

@@ -299,6 +299,26 @@ impl Runtime {
                 }
                 Err(e) => self.ui.flash(e),
             },
+            Effect::GiftsMarkSeen(drop_id) => {
+                self.model.platform.homelab.gifts.mark_seen_local(&drop_id);
+                reborn_platform::homelab::mark_gift_seen_async(&drop_id);
+                if self.model.screen == Screen::Playlist {
+                    let _ = self.effect_inner(Effect::Playlist(Box::new(
+                        reborn_core::PlaylistRequest::Refresh,
+                    )));
+                }
+                self.dirty.mark_render();
+            }
+            Effect::GiftsApplySkin(skin_id) => {
+                self.scan_themes();
+                match self.apply_theme(&skin_id, true) {
+                    Ok(()) => {
+                        self.model.settings.theme = skin_id;
+                        self.checkpoint();
+                    }
+                    Err(e) => self.ui.flash(e),
+                }
+            }
             Effect::SetAlbumView(view) => {
                 self.model.settings.album_view = view;
                 self.checkpoint();

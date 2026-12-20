@@ -493,6 +493,8 @@ impl Runtime {
         let mut start_ssh_pair = false;
         let mut start_navidrome_sync = false;
         let mut open_navidrome_prompt = false;
+        let mut refresh_gifts_media = false;
+        let mut refresh_gifts_skins = false;
         {
             let p = &mut self.model.platform;
             match outcome {
@@ -596,6 +598,18 @@ impl Runtime {
                     p.homelab.radio_observed = true;
                     p.failure = None;
                 }
+                Ok(HomeLabReply::Gifts(gifts)) => {
+                    let newly_unlocked = gifts.newly_unlocked;
+                    let has_skin = gifts.drops.iter().any(|d| !d.skin_id.is_empty());
+                    let has_playlist = gifts.drops.iter().any(|d| !d.playlist_path.is_empty());
+                    let prev_count = p.homelab.gifts.drops.len();
+                    if newly_unlocked > 0 || gifts.drops.len() > prev_count {
+                        refresh_gifts_skins = has_skin;
+                        refresh_gifts_media = has_playlist;
+                    }
+                    p.homelab.gifts = gifts;
+                    p.failure = None;
+                }
                 Err(error) => {
                     p.failure = Some(error.clone());
                     if task == PlatformTask::HomeLabTailscaleLogin
@@ -622,6 +636,14 @@ impl Runtime {
             ))) {
                 self.ui.flash(error);
             }
+        }
+        if refresh_gifts_skins {
+            self.scan_themes();
+        }
+        if refresh_gifts_media {
+            let _ = self.effect(Effect::Playlist(Box::new(
+                reborn_core::PlaylistRequest::Refresh,
+            )));
         }
     }
 }

@@ -50,6 +50,7 @@ mod text;
 pub mod theme;
 mod time_zone;
 mod ui_state;
+pub mod unlocked;
 mod up_next;
 mod views_books;
 mod views_buttons;
@@ -81,10 +82,10 @@ use std::{
 
 pub use boot::{
     black_frame, boot_failure_screen, boot_label_frame, boot_mark_frame, boot_screen,
-    boot_transition, closing_label, failure_line_y, shutdown_frame, shutdown_plan, with_overlay,
-    BootPhase, ShutdownPlan, BAR_FILL, BAR_H, BAR_TRACK, BAR_W, BAR_X, BAR_Y, BOOT_FADE_FRAMES,
-    BOOT_FAILURE_LABELS, BOOT_FAILURE_TOKENS, BOOT_FINAL_LABEL, BOOT_PHASES, FAILURE_LINE_PITCH,
-    LABEL_Y, SAVING_LABEL,
+    boot_transition, boot_transition_image, closing_label, failure_line_y, shutdown_frame,
+    shutdown_plan, with_overlay, BootPhase, ShutdownPlan, BAR_FILL, BAR_H, BAR_TRACK, BAR_W,
+    BAR_X, BAR_Y, BOOT_FADE_FRAMES, BOOT_FAILURE_LABELS, BOOT_FAILURE_TOKENS, BOOT_FINAL_LABEL,
+    BOOT_PHASES, FAILURE_LINE_PITCH, LABEL_Y, SAVING_LABEL,
 };
 pub use components::art_key;
 pub use reborn_core::Effect;
@@ -496,6 +497,7 @@ pub struct Ui {
     /// Reborn Light: Reborn's own look in light colours (Y2Linux #112, `light`).
     pub light: bool,
     pub whats_new: whats_new::View,
+    pub unlocked: unlocked::View,
     pub notice: String,
     pub notice_until: Option<Instant>,
     pub wifi: WifiView,
@@ -793,6 +795,7 @@ fn route(key: &str) -> Option<Screen> {
         "lastfm" => Screen::LastFm,
         "error_reports" => Screen::ErrorReports,
         "homelab" => Screen::HomeLab,
+        "unlocked" => Screen::Unlocked,
         _ => return None,
     })
 }

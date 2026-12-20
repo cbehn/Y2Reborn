@@ -138,6 +138,18 @@ fn home_menu(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track], interactiv
             let (face, tint) = (Face::S28, crate::theme::fade(color::TEXT, grown));
             c.text(42., cy + face.mid_offset(), &row.label, face, tint);
         }
+        if row.key == "unlocked" && m.platform.homelab.gifts.unseen_count() > 0 {
+            let bx = 198.;
+            let by = cy - 9.;
+            c.rrect(bx, by, 40., 18., 6., 0xFF5E_A8FF);
+            c.text_center(
+                bx + 20.,
+                cy + Face::S10.mid_offset(),
+                "NEW",
+                Face::S10,
+                0x1008_1CFF,
+            );
+        }
     }
     c.mark_moving(Moving::List {
         start: rows_start,

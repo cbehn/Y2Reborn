@@ -132,6 +132,7 @@ impl Runtime {
             return Ok(json!({"sleep_ready":true,"screen_off":self.model.screen_off}));
         }
         self.sleep_refusals = 0;
+        self.gifts_auto_shown_id = None;
         self.effect_inner(Effect::ScreenWake)?;
         if let Some(graphics) = self.graphics.as_mut() {
             let presented = graphics.render(&self.ui.draw(

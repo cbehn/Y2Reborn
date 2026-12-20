@@ -96,4 +96,8 @@ pub enum Screen {
     ErrorReports,
     /// Settings > Home Lab (hub, status, cron jobs, setup QR).
     HomeLab,
+    /// Surprise Drops archive: shows ONLY unlocked playlists, skins, and chapters.
+    Unlocked,
+    /// Full-screen GTA VI-style chapter reveal card (`navigation.filter` = `drop_id`).
+    DropReveal,
 }

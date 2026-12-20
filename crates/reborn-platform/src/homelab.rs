@@ -1,9 +1,9 @@
 //! Typed Y2Allen Home Lab IPC parsers, setup session reader, and `/data/system/timezone` bridge.
 
 use reborn_core::platform::{
-    CronJob, HomeLabStatus, NavidromeBudget, NavidromeLastSync, NavidromePlan, NavidromeProgress,
-    NavidromeStatus, ServiceReach, SetupSession, SshStatus, SubwaveStationConfig, SubwaveStatus,
-    TailscaleStatus,
+    CronJob, GiftsState, HomeLabStatus, NavidromeBudget, NavidromeLastSync, NavidromePlan,
+    NavidromeProgress, NavidromeStatus, ServiceReach, SetupSession, SshStatus,
+    SubwaveStationConfig, SubwaveStatus, TailscaleStatus, UnlockedDrop,
 };
 use serde::Deserialize;
 use std::fs;
@@ -14,6 +14,7 @@ const TIMEZONE_FILE: &str = "/data/system/timezone";
 const SETUP_SESSION_FILE: &str = "/run/y2/setup-session.json";
 const NAVIDROME_PROGRESS_FILE: &str = "/run/y2/navidrome-sync.json";
 const SUBWAVE_CONFIG_FILE: &str = "/data/subwave/config.toml";
+const CUSTOM_BOOT_SPLASH_FILE: &str = "/data/boot/splash.png";
 
 /// Typed reply payload returned by `PlatformTask::HomeLab*` operations.
 #[derive(Debug, Clone)]
@@ -33,6 +34,31 @@ pub enum HomeLabReply {
     Ssh(SshStatus),
     Navidrome(Box<NavidromeStatus>),
     Radio(SubwaveStatus),
+    Gifts(GiftsState),
+}
+
+/// Return `/data/boot/splash.png` if present as a regular file on `Y2DATA`.
+pub fn custom_boot_splash_path() -> Option<&'static Path> {
+    let p = Path::new(CUSTOM_BOOT_SPLASH_FILE);
+    p.is_file().then_some(p)
+}
+
+/// Persist `seen = true` for `drop_id` via `y2-platform` on a background thread.
+pub fn mark_gift_seen_async(drop_id: &str) {
+    let id = drop_id.trim().to_string();
+    if id.is_empty() {
+        return;
+    }
+    let _ = std::thread::Builder::new()
+        .name("y2-gift-seen".into())
+        .spawn(move || {
+            let _ = std::process::Command::new("/usr/sbin/y2-platform")
+                .args(["homelab", "gifts", "mark-seen", &id])
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+        });
 }
 
 /// Read persisted IANA timezone from `/data/system/timezone` if present and non-empty.
@@ -615,6 +641,67 @@ fn parse_toml_string(raw: &str) -> String {
     trimmed.split('#').next().unwrap_or("").trim().to_owned()
 }
 
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct UnlockedDropDto {
+    drop_id: String,
+    revision: u32,
+    kind: String,
+    title: String,
+    subtitle: String,
+    liner_note: String,
+    banner_path: String,
+    accent_hex: String,
+    unlocked_at_epoch: u64,
+    unlocked_label: String,
+    seen: bool,
+    track_count: usize,
+    playlist_path: String,
+    skin_id: String,
+    skin_name: String,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct GiftsDto {
+    time_valid: bool,
+    newly_unlocked: usize,
+    drops: Vec<UnlockedDropDto>,
+}
+
+/// Parse `y2-platform homelab gifts check|list` JSON (unlocked drops only).
+pub fn parse_gifts(value: serde_json::Value) -> Result<GiftsState, String> {
+    let dto: GiftsDto =
+        serde_json::from_value(value).map_err(|e| format!("invalid gifts payload: {e}"))?;
+    Ok(GiftsState {
+        observed: true,
+        time_valid: dto.time_valid,
+        newly_unlocked: dto.newly_unlocked,
+        drops: dto
+            .drops
+            .into_iter()
+            .filter(|d| !d.drop_id.is_empty())
+            .map(|d| UnlockedDrop {
+                drop_id: d.drop_id,
+                revision: d.revision,
+                kind: d.kind,
+                title: d.title,
+                subtitle: d.subtitle,
+                liner_note: d.liner_note,
+                banner_path: d.banner_path,
+                accent_hex: d.accent_hex,
+                unlocked_at_epoch: d.unlocked_at_epoch,
+                unlocked_label: d.unlocked_label,
+                seen: d.seen,
+                track_count: d.track_count,
+                playlist_path: d.playlist_path,
+                skin_id: d.skin_id,
+                skin_name: d.skin_name,
+            })
+            .collect(),
+    })
+}
+
 /// Fast non-blocking fallback reader for `/data/subwave/config.toml`.
 pub fn read_subwave_config() -> SubwaveStatus {
     read_subwave_config_at(Path::new(SUBWAVE_CONFIG_FILE))
@@ -820,5 +907,34 @@ mod tests {
         assert_eq!(parsed.stations.len(), 1);
         assert_eq!(parsed.stations[0].url, "https://radio.homeport.fyi");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parses_gifts_payload() {
+        let parsed = parse_gifts(serde_json::json!({
+            "time_valid": true,
+            "newly_unlocked": 1,
+            "drops": [{
+                "drop_id": "ch01-xmas",
+                "revision": 1,
+                "kind": "chapter",
+                "title": "Vice City Dawn",
+                "subtitle": "Chapter 01",
+                "liner_note": "Merry Christmas!",
+                "accent_hex": "#FF5EA8",
+                "unlocked_at_epoch": 1798185600,
+                "unlocked_label": "2026-12-25",
+                "seen": false,
+                "track_count": 5,
+                "playlist_path": "/media/sd/Gift/Playlists/Vice City Dawn.m3u8",
+                "skin_id": "gta-vi-neon",
+                "skin_name": "GTA VI Neon"
+            }]
+        }))
+        .unwrap();
+        assert!(parsed.observed);
+        assert!(parsed.time_valid);
+        assert_eq!(parsed.unseen_count(), 1);
+        assert_eq!(parsed.drops[0].accent_rgba(), 0xFF5E_A8FF);
     }
 }

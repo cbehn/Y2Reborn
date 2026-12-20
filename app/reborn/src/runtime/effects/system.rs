@@ -98,6 +98,10 @@ impl Runtime {
         self.dark_since = None;
         self.wifi_idle_restore();
         self.bluetooth_idle_restore();
+        self.gifts_auto_shown_id = None;
+        if self.platform.is_some() && self.model.platform.busy.is_none() {
+            let _ = self.on_platform(reborn_core::PlatformTask::HomeLabGiftsCheck);
+        }
         self.log.emit(
             Level::Info,
             "power",

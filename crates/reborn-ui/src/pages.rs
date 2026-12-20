@@ -67,14 +67,31 @@ impl Page {
 /// pinned, and Home's own places unless taken off (#52, #55). Now Playing stays first, Settings
 /// last. `shelves` is whether the library holds a book and a film (`Ui::home_shelves`).
 pub(crate) fn home_rows(s: &Settings, shelves: (bool, bool)) -> Vec<Item> {
+    home_rows_with_unlocked(s, shelves, false)
+}
+
+/// Same as [`home_rows`], inserting `Unlocked` right after `Playlists` (or before `Settings`)
+/// only when at least one surprise drop has unlocked (zero spoilers when empty).
+pub(crate) fn home_rows_with_unlocked(
+    s: &Settings,
+    shelves: (bool, bool),
+    has_unlocked: bool,
+) -> Vec<Item> {
     let (has_books, has_videos) = shelves;
     let mut rows = vec![row("Now Playing", "now_playing", "")];
-    rows.extend(
-        s.home_places()
-            .into_iter()
-            .filter(|(key, _)| s.home_place_shown(key, has_books, has_videos))
-            .map(|(key, label)| row(label, key, "")),
-    );
+    let mut inserted_unlocked = false;
+    for (key, label) in s.home_places() {
+        if s.home_place_shown(key, has_books, has_videos) {
+            rows.push(row(label, key, ""));
+            if has_unlocked && key == "playlists" {
+                rows.push(row("Unlocked", "unlocked", ""));
+                inserted_unlocked = true;
+            }
+        }
+    }
+    if has_unlocked && !inserted_unlocked {
+        rows.push(row("Unlocked", "unlocked", ""));
+    }
     rows.push(row("Settings", "settings", ""));
     rows
 }
@@ -207,7 +224,12 @@ pub fn page(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
 
 fn page_of(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
     match m.screen {
-        Screen::Home => Page::rows(home_rows(&m.settings, ui.home_shelves(tracks))),
+        Screen::Home => Page::rows(home_rows_with_unlocked(
+            &m.settings,
+            ui.home_shelves(tracks),
+            m.platform.homelab.gifts.has_unlocked(),
+        )),
+        Screen::Unlocked => Page::rows(ui.unlocked_rows(m)),
         Screen::Music => Page::rows(music(ui, m, tracks)),
         Screen::HomeMenu => home_menu(ui, m, tracks),
         Screen::NowPlaying if m.current().is_none() => Page::hero(

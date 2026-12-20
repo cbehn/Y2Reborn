@@ -315,6 +315,12 @@ struct Runtime {
     asked_reports: bool,
     /// Remaining frames of the first-frame fade from the boot mark into the UI.
     boot_fade: u8,
+    /// True while `/data/boot/splash.png` is uploaded in `Tex::Video` for the boot dissolve.
+    custom_splash_active: bool,
+    /// Last drop ID auto-revealed during the current awake session (prevents repeat popups).
+    gifts_auto_shown_id: Option<String>,
+    /// Path of the reveal banner currently loaded into `Tex::Video`, if any.
+    gifts_banner_loaded: Option<String>,
     thumbs: Option<artwork::Worker>,
     playback: playback::Playback,
     log: Observer,
