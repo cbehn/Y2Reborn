@@ -585,6 +585,13 @@ impl Runtime {
                     p.failure = None;
                 }
                 Ok(HomeLabReply::Radio(radio)) => {
+                    if self.ui.radio.last_request == Some(reborn_core::RadioRequest::Subwave) {
+                        self.ui
+                            .radio
+                            .set_stations(super::radio::subwave_stations(&radio));
+                        self.ui.radio.loading = false;
+                        self.ui.radio.error = None;
+                    }
                     p.homelab.radio = radio;
                     p.homelab.radio_observed = true;
                     p.failure = None;

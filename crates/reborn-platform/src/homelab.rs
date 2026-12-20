@@ -581,11 +581,38 @@ pub fn parse_radio(value: serde_json::Value) -> Result<SubwaveStatus, String> {
             .filter(|s| !s.url.trim().is_empty())
             .map(|s| SubwaveStationConfig {
                 name: s.name,
-                url: s.url,
-                fallback_url: s.fallback_url,
+                url: crate::radio::normalize_http_url(&s.url),
+                fallback_url: crate::radio::normalize_http_url(&s.fallback_url),
             })
             .collect(),
     })
+}
+
+/// Parse a TOML string value (handles quoted strings with escapes and strips unquoted inline comments).
+fn parse_toml_string(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if let Some(inner) = trimmed.strip_prefix('"') {
+        let mut out = String::new();
+        let mut chars = inner.chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '"' => return out,
+                '\\' => {
+                    if let Some(esc) = chars.next() {
+                        match esc {
+                            'n' => out.push('\n'),
+                            'r' => out.push('\r'),
+                            't' => out.push('\t'),
+                            other => out.push(other),
+                        }
+                    }
+                }
+                other => out.push(other),
+            }
+        }
+        return out;
+    }
+    trimmed.split('#').next().unwrap_or("").trim().to_owned()
 }
 
 /// Fast non-blocking fallback reader for `/data/subwave/config.toml`.
@@ -636,11 +663,11 @@ fn read_subwave_config_at(path: &Path) -> SubwaveStatus {
             }
         } else if let Some(st) = current.as_mut() {
             if let Some((key, val)) = trimmed.split_once('=') {
-                let v = val.trim().trim_matches('"').to_owned();
+                let v = parse_toml_string(val);
                 match key.trim() {
                     "name" => st.name = v,
-                    "url" => st.url = v,
-                    "fallback_url" => st.fallback_url = v,
+                    "url" => st.url = crate::radio::normalize_http_url(&v),
+                    "fallback_url" => st.fallback_url = crate::radio::normalize_http_url(&v),
                     _ => {}
                 }
             }

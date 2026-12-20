@@ -1,6 +1,26 @@
 //! Internet radio: the directory requests, playing a station, favourites and zapping.
 use crate::*;
 
+pub(crate) fn subwave_stations(
+    cfg: &reborn_core::platform::SubwaveStatus,
+) -> Vec<reborn_core::RadioStation> {
+    cfg.stations
+        .iter()
+        .map(|s| reborn_core::RadioStation {
+            name: if s.name.is_empty() {
+                s.url.clone()
+            } else {
+                s.name.clone()
+            },
+            url: s.url.clone(),
+            fallback_url: s.fallback_url.clone(),
+            codec: "MP3".into(),
+            subwave: true,
+            ..Default::default()
+        })
+        .collect()
+}
+
 impl Runtime {
     /// Internet radio requests from the Radio screens and Now Playing.
     pub(crate) fn radio(&mut self, request: reborn_core::RadioRequest) -> Result<(), String> {
@@ -22,29 +42,11 @@ impl Runtime {
                 local(&mut self.ui, stations);
             }
             RadioRequest::Subwave => {
-                let cfg = if self.model.platform.homelab.radio_observed {
-                    self.model.platform.homelab.radio.clone()
-                } else {
-                    let disk = reborn_platform::homelab::read_subwave_config();
-                    self.model.platform.homelab.radio = disk.clone();
-                    disk
-                };
-                let stations = cfg
-                    .stations
-                    .into_iter()
-                    .map(|s| reborn_core::RadioStation {
-                        name: if s.name.is_empty() {
-                            s.url.clone()
-                        } else {
-                            s.name
-                        },
-                        url: s.url,
-                        fallback_url: s.fallback_url,
-                        codec: "MP3".into(),
-                        subwave: true,
-                        ..Default::default()
-                    })
-                    .collect();
+                // Always re-read `/data/subwave/config.toml` so stations saved via QR Setup appear immediately.
+                let mut disk = reborn_platform::homelab::read_subwave_config();
+                disk.tailscale_connected = self.model.platform.homelab.radio.tailscale_connected;
+                let stations = subwave_stations(&disk);
+                self.model.platform.homelab.radio = disk;
                 local(&mut self.ui, stations);
                 let _ = self.effect(Effect::Platform(
                     reborn_core::PlatformTask::HomeLabRadioStatus,

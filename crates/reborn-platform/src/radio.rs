@@ -563,52 +563,60 @@ pub struct LiveMeta {
 #[derive(Deserialize, Default)]
 struct NowPlayingTrackDto {
     #[serde(default)]
-    title: String,
+    title: Option<String>,
     #[serde(default)]
-    artist: String,
+    artist: Option<String>,
     #[serde(default)]
-    album: String,
+    album: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
 struct NowPlayingDjDto {
     #[serde(default)]
-    name: String,
+    name: Option<String>,
     #[serde(default)]
-    tagline: String,
+    tagline: Option<String>,
     #[serde(default)]
-    station: String,
+    station: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
 struct NowPlayingShowDto {
     #[serde(default)]
-    name: String,
+    name: Option<String>,
 }
 
 /// Privacy-safe projection of `/api/now-playing`: ignores `context`, location, and all other keys.
+/// Fields are `Option<...>` because SUB/WAVE `1.37.0` emits explicit JSON `null` values.
 #[derive(Deserialize, Default)]
 struct NowPlayingResponseDto {
     #[serde(default, rename = "nowPlaying")]
-    now_playing: NowPlayingTrackDto,
+    now_playing: Option<NowPlayingTrackDto>,
     #[serde(default)]
-    dj: NowPlayingDjDto,
+    dj: Option<NowPlayingDjDto>,
     #[serde(default, rename = "activeShow")]
-    active_show: NowPlayingShowDto,
+    active_show: Option<NowPlayingShowDto>,
+}
+
+fn clean_opt(v: Option<String>) -> String {
+    v.map(|s| s.trim().to_owned()).unwrap_or_default()
 }
 
 /// Parse only the whitelisted display fields from `/api/now-playing`.
 /// Never log or persist the raw JSON response (it may contain location data).
 pub fn parse_now_playing_json(bytes: &[u8]) -> Option<LiveMeta> {
     let dto: NowPlayingResponseDto = serde_json::from_slice(bytes).ok()?;
+    let track = dto.now_playing.unwrap_or_default();
+    let dj = dto.dj.unwrap_or_default();
+    let show = dto.active_show.unwrap_or_default();
     let meta = LiveMeta {
-        title: dto.now_playing.title.trim().to_owned(),
-        artist: dto.now_playing.artist.trim().to_owned(),
-        album: dto.now_playing.album.trim().to_owned(),
-        dj_name: dto.dj.name.trim().to_owned(),
-        dj_tagline: dto.dj.tagline.trim().to_owned(),
-        dj_station: dto.dj.station.trim().to_owned(),
-        show_name: dto.active_show.name.trim().to_owned(),
+        title: clean_opt(track.title),
+        artist: clean_opt(track.artist),
+        album: clean_opt(track.album),
+        dj_name: clean_opt(dj.name),
+        dj_tagline: clean_opt(dj.tagline),
+        dj_station: clean_opt(dj.station),
+        show_name: clean_opt(show.name),
     };
     if meta.title.is_empty()
         && meta.artist.is_empty()
@@ -620,12 +628,59 @@ pub fn parse_now_playing_json(bytes: &[u8]) -> Option<LiveMeta> {
     Some(meta)
 }
 
+/// Prepend `http://` to a bare `host[:port][/path]` URL; leaves empty, `fm:`, and schemed URLs unchanged.
+pub fn normalize_http_url(url: &str) -> String {
+    let trimmed = url.trim();
+    if trimmed.is_empty() || trimmed.contains("://") || trimmed.starts_with("fm:") {
+        return trimmed.to_owned();
+    }
+    format!("http://{trimmed}")
+}
+
+fn split_scheme_authority(url: &str) -> Option<(&str, &str, &str)> {
+    let (scheme, rest) = url.trim().split_once("://")?;
+    let auth_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..auth_end];
+    let tail = &rest[auth_end..];
+    (!authority.is_empty()).then_some((scheme, authority, tail))
+}
+
+fn is_loopback_authority(authority: &str) -> bool {
+    let host = if let Some(rest) = authority.strip_prefix('[') {
+        rest.split(']').next().unwrap_or("")
+    } else {
+        authority.split(':').next().unwrap_or("")
+    };
+    matches!(
+        host.to_ascii_lowercase().as_str(),
+        "localhost" | "127.0.0.1" | "::1"
+    )
+}
+
+/// If a playlist fetched from a remote station points to `localhost`/`127.0.0.1`/`[::1]`
+/// (common on LAN/Docker SUB/WAVE setups), rewrite its scheme+authority to the playlist's host.
+pub fn rewrite_loopback_playlist_target(source_url: &str, target_url: &str) -> String {
+    let normalized_source = normalize_http_url(source_url);
+    let normalized_target = normalize_http_url(target_url);
+    let (Some((src_scheme, src_auth, _)), Some((_, dst_auth, dst_tail))) = (
+        split_scheme_authority(&normalized_source),
+        split_scheme_authority(&normalized_target),
+    ) else {
+        return normalized_target;
+    };
+    if is_loopback_authority(dst_auth) && !is_loopback_authority(src_auth) {
+        format!("{src_scheme}://{src_auth}{dst_tail}")
+    } else {
+        normalized_target
+    }
+}
+
 /// Resolve a bare station base URL (`https://radio.homeport.fyi` or `/`) to `/stream.mp3`.
 /// Explicit paths (`/stream.mp3`, `/listen.pls`, `/listen.m3u`, Icecast mounts) are unchanged.
 pub fn resolve_stream_url(url: &str) -> String {
-    let trimmed = url.trim();
+    let trimmed = normalize_http_url(url);
     let Some((scheme, rest)) = trimmed.split_once("://") else {
-        return trimmed.to_owned();
+        return trimmed;
     };
     let authority_end = rest.find(['?', '#']).unwrap_or(rest.len());
     let before_query = &rest[..authority_end];
@@ -633,19 +688,15 @@ pub fn resolve_stream_url(url: &str) -> String {
     match before_query.split_once('/') {
         None => format!("{scheme}://{before_query}/stream.mp3{suffix}"),
         Some((authority, "")) => format!("{scheme}://{authority}/stream.mp3{suffix}"),
-        Some(_) => trimmed.to_owned(),
+        Some(_) => trimmed,
     }
 }
 
 /// Build `<scheme>://<authority>/api/now-playing` for a station URL.
 pub fn now_playing_url(url: &str) -> Option<String> {
-    let trimmed = url.trim();
-    let (scheme, rest) = trimmed.split_once("://")?;
+    let normalized = normalize_http_url(url);
+    let (scheme, authority, _) = split_scheme_authority(&normalized)?;
     if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
-        return None;
-    }
-    let authority = rest.split(['/', '?', '#']).next()?;
-    if authority.is_empty() {
         return None;
     }
     Some(format!("{scheme}://{authority}/api/now-playing"))
@@ -746,7 +797,8 @@ impl Stream {
         Self::start_with(url, StreamOptions::default())
     }
     pub fn start_with(url: &str, opts: StreamOptions) -> io::Result<Self> {
-        if !http_url(url) {
+        let normalized = normalize_http_url(url);
+        if !http_url(&normalized) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "not an http(s) address",
@@ -759,7 +811,7 @@ impl Stream {
         }
         // SAFETY: both descriptors were just created and are not shared.
         let (read, write) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
-        let initial_base = now_playing_url(url);
+        let initial_base = now_playing_url(&normalized);
         let shared = Arc::new(Shared {
             stop: AtomicBool::new(false),
             child: Mutex::new(None),
@@ -784,7 +836,7 @@ impl Stream {
             None
         };
         let worker_shared = shared.clone();
-        let url = url.to_owned();
+        let url = normalized;
         let worker = std::thread::Builder::new()
             .name("radio-fetch".into())
             .spawn(move || run(&url, opts, std::fs::File::from(write), &worker_shared))?;
@@ -930,7 +982,7 @@ fn run(url: &str, opts: StreamOptions, mut pipe: std::fs::File, shared: &Shared)
         match outcome {
             Receive::Playlist(next) if playlist_hops < 3 => {
                 playlist_hops += 1;
-                current_url = next;
+                current_url = rewrite_loopback_playlist_target(&current_url, &next);
                 continue;
             }
             Receive::Playlist(_) => {
@@ -1797,6 +1849,73 @@ mod tests {
             }
         );
         assert_eq!(parse_now_playing_json(br#"{"context":{"x":1}}"#), None);
+    }
+
+    #[test]
+    fn parse_now_playing_accepts_explicit_null_fields() {
+        let idle = br#"{
+            "nowPlaying": {"title": null, "artist": null, "album": null},
+            "dj": {"name": "Marlowe", "tagline": "Late-night company.", "station": "SUB/WAVE"},
+            "activeShow": {"name": null}
+        }"#;
+        let meta = parse_now_playing_json(idle).expect("null fields must parse");
+        assert_eq!(meta.title, "");
+        assert_eq!(meta.artist, "");
+        assert_eq!(meta.dj_name, "Marlowe");
+        assert_eq!(meta.show_name, "");
+
+        let playing = br#"{
+            "nowPlaying": {"title": "Lights", "artist": "Ellie Goulding", "album": "Lights"},
+            "dj": {"name": "Marlowe", "tagline": "Late-night company.", "station": "SUB/WAVE"},
+            "activeShow": {"name": null}
+        }"#;
+        let meta2 = parse_now_playing_json(playing).expect("playing with null show must parse");
+        assert_eq!(meta2.title, "Lights");
+        assert_eq!(meta2.artist, "Ellie Goulding");
+        assert_eq!(meta2.dj_name, "Marlowe");
+        assert_eq!(meta2.show_name, "");
+    }
+
+    #[test]
+    fn rewrite_loopback_and_normalize_http_url() {
+        assert_eq!(
+            normalize_http_url("192.168.8.106:7700"),
+            "http://192.168.8.106:7700"
+        );
+        assert_eq!(
+            resolve_stream_url("192.168.8.106:7700"),
+            "http://192.168.8.106:7700/stream.mp3"
+        );
+        assert_eq!(normalize_http_url("fm:101500"), "fm:101500");
+
+        assert_eq!(
+            rewrite_loopback_playlist_target(
+                "http://192.168.8.106:7700/listen.pls",
+                "http://localhost:7700/stream.mp3"
+            ),
+            "http://192.168.8.106:7700/stream.mp3"
+        );
+        assert_eq!(
+            rewrite_loopback_playlist_target(
+                "http://192.168.8.106:7700/listen.pls",
+                "http://127.0.0.1:7700/stream.mp3?foo=1"
+            ),
+            "http://192.168.8.106:7700/stream.mp3?foo=1"
+        );
+        assert_eq!(
+            rewrite_loopback_playlist_target(
+                "http://192.168.8.106:7700/listen.pls",
+                "https://cdn.example.com/live.mp3"
+            ),
+            "https://cdn.example.com/live.mp3"
+        );
+        assert_eq!(
+            rewrite_loopback_playlist_target(
+                "http://127.0.0.1:7700/listen.pls",
+                "http://localhost:7700/stream.mp3"
+            ),
+            "http://localhost:7700/stream.mp3"
+        );
     }
 
     #[test]
