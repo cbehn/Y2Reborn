@@ -215,7 +215,6 @@ fn status_page(m: &AppModel) -> Page {
             ("Tailscale".into(), tailscale),
             ("Navidrome".into(), st.navidrome.state.clone()),
             ("SUB/WAVE".into(), subwave),
-            ("Podcasts".into(), st.audiobookshelf.state.clone()),
             ("SD Storage".into(), sd),
             ("Power / USB".into(), power),
             ("Clock".into(), clock),

@@ -915,7 +915,6 @@ pub struct HomeLabStatus {
     pub sd_podcasts_bytes: u64,
     pub sd_vault_bytes: u64,
     pub navidrome: ServiceReach,
-    pub audiobookshelf: ServiceReach,
     pub subwave: ServiceReach,
     pub subwave_stations: usize,
 }

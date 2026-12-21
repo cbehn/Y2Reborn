@@ -176,7 +176,6 @@ struct ServiceDto {
 #[serde(default)]
 struct ServicesDto {
     navidrome: ServiceDto,
-    audiobookshelf: ServiceDto,
     subwave: ServiceDto,
 }
 
@@ -368,7 +367,6 @@ pub fn parse_status(value: serde_json::Value) -> Result<HomeLabStatus, String> {
         sd_podcasts_bytes: dto.storage.podcasts_bytes,
         sd_vault_bytes: dto.storage.vault_bytes,
         navidrome: dto.services.navidrome.into_core(),
-        audiobookshelf: dto.services.audiobookshelf.into_core(),
         subwave: dto.services.subwave.into_core(),
         subwave_stations,
     })
