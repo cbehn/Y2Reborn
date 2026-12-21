@@ -1827,8 +1827,11 @@ pub enum Effect {
     Reboot,
     /// Persist `seen = true` for an unlocked surprise drop.
     GiftsMarkSeen(String),
-    /// Rescan installed skins and immediately apply an unlocked skin drop.
-    GiftsApplySkin(String),
+    /// Rescan installed skins, optionally persist `seen = true`, and apply an unlocked skin drop.
+    GiftsApplySkin {
+        skin_id: String,
+        mark_seen: Option<String>,
+    },
     Checkpoint,
 }
 #[derive(Debug, Clone)]

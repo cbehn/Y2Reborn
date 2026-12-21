@@ -4,9 +4,10 @@ use super::*;
 impl MainLoop {
     /// Drawing and presenting a frame.
     pub(super) fn render(&mut self, rt: &mut Runtime) {
+        let custom_fading = rt.custom_splash_active && rt.boot_fade > 0;
         if rt.dirty.render
             && !rt.model.screen_off
-            && self.render_time.elapsed() >= frame_gap(rt.ui.gliding())
+            && self.render_time.elapsed() >= frame_gap(rt.ui.gliding() || custom_fading)
         {
             self.render_time = Instant::now();
             let frame_started = Instant::now();
@@ -33,19 +34,30 @@ impl MainLoop {
                 reborn_platform::contract::boot_milestone("ready");
             }
             let fading = rt.boot_fade > 0;
+            let mut custom_remaining = 0.0f32;
             if fading {
                 // The first frame is the complete boot screen over the real UI
-                // (identical to the splash's last frame); it dissolves at once.
+                // (identical to the splash's last frame); custom splashes fade
+                // on a fixed 500 ms wall-clock curve so extreme skins never cut short.
                 // A step is only consumed once its frame was presented.
-                let remaining = f32::from(rt.boot_fade) / f32::from(reborn_ui::BOOT_FADE_FRAMES);
                 draw = if rt.custom_splash_active {
-                    reborn_ui::boot_transition_image(draw, remaining)
+                    let started = *rt.custom_fade_started.get_or_insert_with(Instant::now);
+                    let duration_s = reborn_ui::CUSTOM_BOOT_FADE_MS as f32 / 1000.0;
+                    custom_remaining = (1.0 - started.elapsed().as_secs_f32() / duration_s).clamp(0.0, 1.0);
+                    reborn_ui::boot_transition_image(draw, custom_remaining)
                 } else {
+                    let remaining = f32::from(rt.boot_fade) / f32::from(reborn_ui::BOOT_FADE_FRAMES);
                     reborn_ui::boot_transition(draw, remaining)
                 };
             }
             if rt.graphics.is_none() && fading {
-                rt.boot_fade -= 1;
+                if rt.custom_splash_active {
+                    if custom_remaining <= 0.0 {
+                        rt.boot_fade = 0;
+                    }
+                } else {
+                    rt.boot_fade -= 1;
+                }
             }
             let mut presentation_failed = false;
             if let Some(g) = &mut rt.graphics {
@@ -79,7 +91,13 @@ impl MainLoop {
                     }
                     self.captured_frame();
                     if fading {
-                        rt.boot_fade -= 1;
+                        if rt.custom_splash_active {
+                            if custom_remaining <= 0.0 {
+                                rt.boot_fade = 0;
+                            }
+                        } else {
+                            rt.boot_fade -= 1;
+                        }
                     }
                     if rt.boot_fade == 0 && !self.first_interactive_presented {
                         self.first_interactive_presented = true;
@@ -137,6 +155,7 @@ impl MainLoop {
                         g.forget_video();
                     }
                     rt.custom_splash_active = false;
+                    rt.custom_fade_started = None;
                 }
                 rt.dirty.rendered();
             }

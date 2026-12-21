@@ -317,6 +317,8 @@ struct Runtime {
     boot_fade: u8,
     /// True while `/data/boot/splash.png` is uploaded in `Tex::Video` for the boot dissolve.
     custom_splash_active: bool,
+    /// Wall-clock start of the 500 ms custom boot splash cross-dissolve.
+    custom_fade_started: Option<Instant>,
     /// Last drop ID auto-revealed during the current awake session (prevents repeat popups).
     gifts_auto_shown_id: Option<String>,
     /// Path of the reveal banner currently loaded into `Tex::Video`, if any.

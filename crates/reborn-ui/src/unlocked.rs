@@ -147,7 +147,10 @@ impl Ui {
                     "gift_skin" => {
                         let skin_id = drop.skin_id.clone();
                         Self::back(m);
-                        Some(Effect::GiftsApplySkin(skin_id))
+                        Some(Effect::GiftsApplySkin {
+                            skin_id,
+                            mark_seen: was_unseen.then_some(drop.drop_id),
+                        })
                     }
                     _ => Some(self.finish_dismiss_reveal(m, drop.drop_id, was_unseen)),
                 }
@@ -592,9 +595,41 @@ mod tests {
 
         // On ch02 (skin + dismiss), focus index 0 is Apply Skin.
         let eff2 = ui.action(&mut m, &[], Action::Select);
-        assert_eq!(eff2, Effect::GiftsApplySkin("gta-vi".into()));
+        assert_eq!(
+            eff2,
+            Effect::GiftsApplySkin {
+                skin_id: "gta-vi".into(),
+                mark_seen: Some("ch02".into()),
+            }
+        );
         assert!(m.platform.homelab.gifts.drops[1].seen);
         assert_eq!(m.platform.homelab.gifts.unseen_count(), 0);
+    }
+
+    #[test]
+    fn reveal_wheel_focus_survives_normalize() {
+        let mut ui = Ui::default();
+        let mut m = AppModel::default();
+        m.platform.homelab.gifts.drops.push(sample_drop("ch01", false, true, true));
+        ui.open_drop_reveal(&mut m, "ch01", false);
+        assert_eq!(m.navigation.focus, 0);
+
+        ui.action(&mut m, &[], Action::WheelClockwise(1));
+        ui.normalize(&mut m, &[]);
+        assert_eq!(m.navigation.focus, 1);
+
+        ui.action(&mut m, &[], Action::WheelClockwise(1));
+        ui.normalize(&mut m, &[]);
+        assert_eq!(m.navigation.focus, 2);
+
+        // Clamps at last button instead of jumping beyond Dismiss.
+        ui.action(&mut m, &[], Action::WheelClockwise(5));
+        ui.normalize(&mut m, &[]);
+        assert_eq!(m.navigation.focus, 2);
+
+        ui.action(&mut m, &[], Action::WheelCounterClockwise(1));
+        ui.normalize(&mut m, &[]);
+        assert_eq!(m.navigation.focus, 1);
     }
 
     #[test]

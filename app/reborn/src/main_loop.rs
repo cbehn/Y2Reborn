@@ -308,6 +308,7 @@ pub(crate) fn run() -> Result<(), String> {
         asked_reports: false,
         boot_fade: reborn_ui::BOOT_FADE_FRAMES,
         custom_splash_active: false,
+        custom_fade_started: None,
         gifts_auto_shown_id: None,
         gifts_banner_loaded: None,
         thumbs: if headless {

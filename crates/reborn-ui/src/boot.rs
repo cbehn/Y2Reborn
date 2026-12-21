@@ -116,6 +116,8 @@ pub const BAR_FILL: u32 = color::TEXT;
 /// seamless; the last is the UI alone. The bar and status line finish first,
 /// then the wordmark lifts slightly while the UI dissolves in.
 pub const BOOT_FADE_FRAMES: u8 = 10;
+/// Duration of the custom `/data/boot/splash.png` cross-dissolve into the UI.
+pub const CUSTOM_BOOT_FADE_MS: u64 = 500;
 const REVEAL_LIFT: f32 = 8.;
 
 pub const SAVING_LABEL: &str = "Saving your place";
@@ -274,10 +276,16 @@ pub fn boot_transition(ui: Vec<Quad>, remaining: f32) -> Vec<Quad> {
     quads
 }
 
-/// Dissolve a custom `/data/boot/splash.png` texture (`Tex::Video`) into the first UI frame.
+/// Dissolve a custom `/data/boot/splash.png` texture (`Tex::Video`) directly
+/// into the first UI frame over `CUSTOM_BOOT_FADE_MS` (500 ms).
+///
+/// Uses a quintic smootherstep ease-in-out curve after a brief initial settle,
+/// with no dark backing rect behind `Tex::Video`, so bright/white splashes fade
+/// cleanly into both light and dark/extreme skins without a muddy gray flash.
 pub fn boot_transition_image(ui: Vec<Quad>, remaining: f32) -> Vec<Quad> {
     let t = 1. - remaining.clamp(0., 1.);
-    let reveal = smooth((t - 0.15) / 0.85);
+    let x = ((t - 0.08) / 0.92).clamp(0., 1.);
+    let reveal = x * x * x * (x * (x * 6. - 15.) + 10.);
     let alpha = ((1. - reveal).clamp(0., 1.) * 255.).round() as u32;
     let mut quads = ui;
     if alpha >= 255 {
@@ -286,13 +294,6 @@ pub fn boot_transition_image(ui: Vec<Quad>, remaining: f32) -> Vec<Quad> {
         }
     }
     if alpha > 0 {
-        quads.push(Quad::rect(
-            0.,
-            0.,
-            WIDTH,
-            HEIGHT,
-            (color::BG & 0xFFFF_FF00) | alpha,
-        ));
         quads.push(Quad {
             tex: reborn_graphics::Tex::Video,
             ..Quad::rect(0., 0., WIDTH, HEIGHT, 0xFFFF_FF00 | alpha)
@@ -729,5 +730,24 @@ mod tests {
         assert_eq!(closing_label(false, false), "Shutting down");
         assert_eq!(closing_label(true, false), "Restarting");
         assert_eq!(closing_label(true, true), "Battery Empty");
+    }
+
+    #[test]
+    fn custom_boot_transition_image_is_pure_cross_dissolve() {
+        let ui = vec![Quad::rect(0., 0., 480., 360., color::GLASS_STRONG)];
+        let start = boot_transition_image(ui.clone(), 1.0);
+        assert_eq!(start.len(), 2);
+        assert!(matches!(start[1].tex, reborn_graphics::Tex::Video));
+        assert_eq!(start[1].color & 0xFF, 255);
+        assert!(!start[0].focus_target);
+
+        let mid = boot_transition_image(ui.clone(), 0.5);
+        // No extra dark backing quad between UI and Tex::Video.
+        assert_eq!(mid.len(), 2);
+        let mid_alpha = mid[1].color & 0xFF;
+        assert!(mid_alpha > 80 && mid_alpha < 220, "unexpected mid alpha {mid_alpha}");
+
+        let end = boot_transition_image(ui, 0.0);
+        assert_eq!(end.len(), 1);
     }
 }

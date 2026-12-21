@@ -309,7 +309,11 @@ impl Runtime {
                 }
                 self.dirty.mark_render();
             }
-            Effect::GiftsApplySkin(skin_id) => {
+            Effect::GiftsApplySkin { skin_id, mark_seen } => {
+                if let Some(drop_id) = mark_seen {
+                    self.model.platform.homelab.gifts.mark_seen_local(&drop_id);
+                    reborn_platform::homelab::mark_gift_seen_async(&drop_id);
+                }
                 self.scan_themes();
                 match self.apply_theme(&skin_id, true) {
                     Ok(()) => {

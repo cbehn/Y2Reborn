@@ -19,6 +19,19 @@ impl Ui {
     }
 
     pub fn normalize(&self, m: &mut AppModel, tracks: &[Track]) {
+        // `Screen::DropReveal` draws horizontal action buttons instead of page rows,
+        // so clamp focus to those buttons rather than `row_count()` (which is 0).
+        if m.screen == Screen::DropReveal && m.navigation.modal.is_none() {
+            let max_btn = m
+                .platform
+                .homelab
+                .gifts
+                .by_id(&m.navigation.filter)
+                .map(|d| crate::unlocked::reveal_buttons(d).len().saturating_sub(1))
+                .unwrap_or(0);
+            m.navigation.focus = m.navigation.focus.min(max_btn);
+            return;
+        }
         let count = self.row_count(m, tracks);
         m.navigation.focus = m.navigation.focus.min(count.saturating_sub(1));
         if m.screen == Screen::Queue {
