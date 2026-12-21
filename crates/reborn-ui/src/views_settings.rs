@@ -396,6 +396,7 @@ fn root(c: &mut Canvas, ui: &Ui, page: &Page, focus: usize, interactive: bool) {
         "customize" => (0x2EB8C8FF, Icon::Sliders),
         "battery" => (0x5AC85AFF, Icon::Bolt),
         "library" => (0xFF7A59FF, Icon::Vinyl),
+        "homelab" => (0x2B7DE9FF, Icon::Info),
         _ => (0x828CA0FF, Icon::Info),
     };
     // Straight on the screen, as every list (#74).
@@ -410,7 +411,18 @@ fn root(c: &mut Canvas, ui: &Ui, page: &Page, focus: usize, interactive: bool) {
         }
         let (tint, icon) = tile(&row.key);
         c.rrect(24., mid - 13., 26., 26., 7., tint);
-        c.icon(icon, 37., mid, 16., color::TEXT);
+        if row.key == "homelab" {
+            // Crisp laboratory beaker glyph on the blue Home Lab tile.
+            let fg = color::TEXT;
+            c.rrect(31., mid - 7., 12., 2., 1., fg);
+            c.rect(32., mid - 5., 2., 10., fg);
+            c.rect(40., mid - 5., 2., 10., fg);
+            c.rrect(32., mid + 1., 10., 6., 2., fg);
+            c.disc(35.5, mid - 1.5, 1.1, fg);
+            c.disc(38.0, mid - 3.5, 0.9, fg);
+        } else {
+            c.icon(icon, 37., mid, 16., color::TEXT);
+        }
         let face = if selected { Face::S17 } else { Face::R17 };
         c.text_mid(64., mid, 230., &row.label, face, color::TEXT);
         c.text_mid_right(
