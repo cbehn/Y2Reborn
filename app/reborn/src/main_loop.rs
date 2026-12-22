@@ -397,13 +397,65 @@ pub(crate) fn run() -> Result<(), String> {
     };
     rt.model.library.shelf = books::load_shelf(&root.join("state/books.json"));
     rt.shelf_written = rt.model.library.shelf.clone();
-    if let (Some(graphics), Some(splash_path)) = (
-        rt.graphics.as_mut(),
-        reborn_platform::homelab::custom_boot_splash_path(),
-    ) {
-        if let Ok((w, h, rgba)) = reborn_media::decode_image(splash_path, 480, 360) {
-            if graphics.video(&rgba, w, h).is_ok() {
-                rt.custom_splash_active = true;
+    if let Some(graphics) = rt.graphics.as_mut() {
+        let default_bytes: &[u8] = include_bytes!("default-splash.png");
+        let default_path = root.join("cache/default-splash.png");
+        let splash_path = reborn_platform::homelab::custom_boot_splash_path()
+            .map(Path::to_path_buf)
+            .or_else(|| {
+                let needs_write = std::fs::read(&default_path)
+                    .map(|existing| existing != default_bytes)
+                    .unwrap_or(true);
+                if needs_write {
+                    let _ = std::fs::write(&default_path, default_bytes);
+                }
+                default_path.is_file().then_some(default_path)
+            });
+        if let Some(path) = splash_path {
+            if let Ok((w, h, mut rgba)) = reborn_media::decode_image(&path, 480, 360) {
+                // Match reborn-splash's completed hairline bar so handoff is seamless.
+                if w >= 480 && h >= 360 {
+                    let ox = (w - 480) / 2;
+                    let oy = (h - 360) / 2;
+                    let bx = ox + reborn_ui::boot::BAR_X as u32;
+                    let by = oy + reborn_ui::boot::BAR_Y as u32;
+                    let bw = reborn_ui::boot::BAR_W as u32;
+                    let bh = reborn_ui::boot::BAR_H as u32;
+                    let mut lum_sum: u64 = 0;
+                    let mut count: u64 = 0;
+                    for y in by..(by + bh).min(h) {
+                        for x in bx..(bx + bw).min(w) {
+                            let i = ((y * w + x) * 4) as usize;
+                            if i + 2 < rgba.len() {
+                                lum_sum += (u64::from(rgba[i]) * 2126
+                                    + u64::from(rgba[i + 1]) * 7152
+                                    + u64::from(rgba[i + 2]) * 722)
+                                    / 10000;
+                                count += 1;
+                            }
+                        }
+                    }
+                    let light_bg = count > 0 && (lum_sum / count) >= 128;
+                    let (fr, fg, fb) = if light_bg {
+                        (0x51u8, 0x5Bu8, 0x85u8)
+                    } else {
+                        (0xF6u8, 0xF6u8, 0xF8u8)
+                    };
+                    for y in by..(by + bh).min(h) {
+                        for x in bx..(bx + bw).min(w) {
+                            let i = ((y * w + x) * 4) as usize;
+                            if i + 3 < rgba.len() {
+                                rgba[i] = fr;
+                                rgba[i + 1] = fg;
+                                rgba[i + 2] = fb;
+                                rgba[i + 3] = 255;
+                            }
+                        }
+                    }
+                }
+                if graphics.video(&rgba, w, h).is_ok() {
+                    rt.custom_splash_active = true;
+                }
             }
         }
     }
