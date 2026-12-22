@@ -417,10 +417,10 @@ pub(crate) fn run() -> Result<(), String> {
                 if w >= 480 && h >= 360 {
                     let ox = (w - 480) / 2;
                     let oy = (h - 360) / 2;
-                    let bx = ox + reborn_ui::boot::BAR_X as u32;
-                    let by = oy + reborn_ui::boot::BAR_Y as u32;
-                    let bw = reborn_ui::boot::BAR_W as u32;
-                    let bh = reborn_ui::boot::BAR_H as u32;
+                    let bx = ox + reborn_ui::BAR_X as u32;
+                    let by = oy + reborn_ui::BAR_Y as u32;
+                    let bw = reborn_ui::BAR_W as u32;
+                    let bh = reborn_ui::BAR_H as u32;
                     let mut lum_sum: u64 = 0;
                     let mut count: u64 = 0;
                     for y in by..(by + bh).min(h) {
