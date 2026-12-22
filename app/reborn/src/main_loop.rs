@@ -12,6 +12,66 @@ fn chapter_reader(headless: bool) -> Option<books::ChapterReader> {
     }
 }
 
+fn load_boot_splash_rgba(root: &Path, paint_full_bar: bool) -> Option<(u32, u32, Vec<u8>, bool)> {
+    let default_bytes: &[u8] = include_bytes!("default-splash.png");
+    let default_path = root.join("cache/default-splash.png");
+    let splash_path = reborn_platform::homelab::custom_boot_splash_path()
+        .map(Path::to_path_buf)
+        .or_else(|| {
+            let needs_write = std::fs::read(&default_path)
+                .map(|existing| existing != default_bytes)
+                .unwrap_or(true);
+            if needs_write {
+                let _ = std::fs::write(&default_path, default_bytes);
+            }
+            default_path.is_file().then_some(default_path)
+        })?;
+    let (w, h, mut rgba) = reborn_media::decode_image(&splash_path, 480, 360).ok()?;
+    let mut light_bg = false;
+    if w >= 480 && h >= 360 {
+        let ox = (w - 480) / 2;
+        let oy = (h - 360) / 2;
+        let bx = ox + reborn_ui::BAR_X as u32;
+        let by = oy + reborn_ui::BAR_Y as u32;
+        let bw = reborn_ui::BAR_W as u32;
+        let bh = reborn_ui::BAR_H as u32;
+        let mut lum_sum: u64 = 0;
+        let mut count: u64 = 0;
+        for y in by..(by + bh).min(h) {
+            for x in bx..(bx + bw).min(w) {
+                let i = ((y * w + x) * 4) as usize;
+                if i + 2 < rgba.len() {
+                    lum_sum += (u64::from(rgba[i]) * 2126
+                        + u64::from(rgba[i + 1]) * 7152
+                        + u64::from(rgba[i + 2]) * 722)
+                        / 10000;
+                    count += 1;
+                }
+            }
+        }
+        light_bg = count > 0 && (lum_sum / count) >= 128;
+        if paint_full_bar {
+            let (fr, fg, fb) = if light_bg {
+                (0x51u8, 0x5Bu8, 0x85u8)
+            } else {
+                (0xF6u8, 0xF6u8, 0xF8u8)
+            };
+            for y in by..(by + bh).min(h) {
+                for x in bx..(bx + bw).min(w) {
+                    let i = ((y * w + x) * 4) as usize;
+                    if i + 3 < rgba.len() {
+                        rgba[i] = fr;
+                        rgba[i + 1] = fg;
+                        rgba[i + 2] = fb;
+                        rgba[i + 3] = 255;
+                    }
+                }
+            }
+        }
+    }
+    Some((w, h, rgba, light_bg))
+}
+
 /// What a finished library scan tells the owner. A scan the owner asked for
 /// is always answered; one the player started itself (at the start, when a
 /// card appears, after a USB transfer) speaks only to say that new songs
@@ -398,64 +458,9 @@ pub(crate) fn run() -> Result<(), String> {
     rt.model.library.shelf = books::load_shelf(&root.join("state/books.json"));
     rt.shelf_written = rt.model.library.shelf.clone();
     if let Some(graphics) = rt.graphics.as_mut() {
-        let default_bytes: &[u8] = include_bytes!("default-splash.png");
-        let default_path = root.join("cache/default-splash.png");
-        let splash_path = reborn_platform::homelab::custom_boot_splash_path()
-            .map(Path::to_path_buf)
-            .or_else(|| {
-                let needs_write = std::fs::read(&default_path)
-                    .map(|existing| existing != default_bytes)
-                    .unwrap_or(true);
-                if needs_write {
-                    let _ = std::fs::write(&default_path, default_bytes);
-                }
-                default_path.is_file().then_some(default_path)
-            });
-        if let Some(path) = splash_path {
-            if let Ok((w, h, mut rgba)) = reborn_media::decode_image(&path, 480, 360) {
-                // Match reborn-splash's completed hairline bar so handoff is seamless.
-                if w >= 480 && h >= 360 {
-                    let ox = (w - 480) / 2;
-                    let oy = (h - 360) / 2;
-                    let bx = ox + reborn_ui::BAR_X as u32;
-                    let by = oy + reborn_ui::BAR_Y as u32;
-                    let bw = reborn_ui::BAR_W as u32;
-                    let bh = reborn_ui::BAR_H as u32;
-                    let mut lum_sum: u64 = 0;
-                    let mut count: u64 = 0;
-                    for y in by..(by + bh).min(h) {
-                        for x in bx..(bx + bw).min(w) {
-                            let i = ((y * w + x) * 4) as usize;
-                            if i + 2 < rgba.len() {
-                                lum_sum += (u64::from(rgba[i]) * 2126
-                                    + u64::from(rgba[i + 1]) * 7152
-                                    + u64::from(rgba[i + 2]) * 722)
-                                    / 10000;
-                                count += 1;
-                            }
-                        }
-                    }
-                    let light_bg = count > 0 && (lum_sum / count) >= 128;
-                    let (fr, fg, fb) = if light_bg {
-                        (0x51u8, 0x5Bu8, 0x85u8)
-                    } else {
-                        (0xF6u8, 0xF6u8, 0xF8u8)
-                    };
-                    for y in by..(by + bh).min(h) {
-                        for x in bx..(bx + bw).min(w) {
-                            let i = ((y * w + x) * 4) as usize;
-                            if i + 3 < rgba.len() {
-                                rgba[i] = fr;
-                                rgba[i + 1] = fg;
-                                rgba[i + 2] = fb;
-                                rgba[i + 3] = 255;
-                            }
-                        }
-                    }
-                }
-                if graphics.video(&rgba, w, h).is_ok() {
-                    rt.custom_splash_active = true;
-                }
+        if let Some((w, h, rgba, _light_bg)) = load_boot_splash_rgba(&root, true) {
+            if graphics.video(&rgba, w, h).is_ok() {
+                rt.custom_splash_active = true;
             }
         }
     }
@@ -788,14 +793,28 @@ fn shut_down(
         let last = rt.ui.draw(&rt.model, &rt.model.library.tracks, rt.art);
         let closing = reborn_ui::closing_label(intent.restart, intent.low_battery);
         let plan = reborn_ui::shutdown_plan(intent.low_battery);
-        rt.graphics.take().map(|g| (g, last, closing, plan))
+        let custom_splash = if intent.low_battery {
+            None
+        } else {
+            load_boot_splash_rgba(&rt.root, false)
+        };
+        rt.graphics.take().map(|mut g| {
+            let splash_light_bg = custom_splash
+                .and_then(|(w, h, rgba, light_bg)| g.video(&rgba, w, h).ok().map(|_| light_bg));
+            (g, last, closing, plan, splash_light_bg)
+        })
     });
-    // The UI dissolves into the shutdown screen, which says "Saving" while the
-    // real save below runs; its status then becomes the closing label.
-    if let Some((g, last, closing, plan)) = farewell.as_mut() {
+    // The UI dissolves into the shutdown screen (the boot splash in reverse,
+    // or the low-battery warning), drains the bar while saving runs, and fades
+    // cleanly to black before the backlight turns off.
+    if let Some((g, last, closing, plan, splash_light_bg)) = farewell.as_mut() {
         for frame in 0..plan.close_frame {
             let started = Instant::now();
-            let _ = g.render(&reborn_ui::shutdown_frame(last, frame, closing, *plan));
+            let quads = match splash_light_bg {
+                Some(light_bg) => reborn_ui::shutdown_frame_image(last, frame, *plan, *light_bg),
+                None => reborn_ui::shutdown_frame(last, frame, closing, *plan),
+            };
+            let _ = g.render(&quads);
             thread::sleep(Duration::from_millis(34).saturating_sub(started.elapsed()));
         }
     }
@@ -828,10 +847,14 @@ fn shut_down(
             json!({}),
         );
     }
-    if let Some((g, last, closing, plan)) = farewell.as_mut() {
+    if let Some((g, last, closing, plan, splash_light_bg)) = farewell.as_mut() {
         for frame in plan.close_frame..plan.frames {
             let started = Instant::now();
-            let _ = g.render(&reborn_ui::shutdown_frame(last, frame, closing, *plan));
+            let quads = match splash_light_bg {
+                Some(light_bg) => reborn_ui::shutdown_frame_image(last, frame, *plan, *light_bg),
+                None => reborn_ui::shutdown_frame(last, frame, closing, *plan),
+            };
+            let _ = g.render(&quads);
             thread::sleep(Duration::from_millis(34).saturating_sub(started.elapsed()));
         }
         // Final dark frame first, then the backlight: the panel never shows a

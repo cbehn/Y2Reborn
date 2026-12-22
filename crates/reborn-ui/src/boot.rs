@@ -492,6 +492,94 @@ pub fn shutdown_frame(ui: &[Quad], frame: usize, closing: &str, plan: ShutdownPl
     c.finish()
 }
 
+/// One shutdown frame for a custom/default boot splash image (`Tex::Video`):
+/// the boot screen in reverse. The UI cross-dissolves into the splash with a
+/// full hairline bar (matching the boot dissolve's quintic curve), the bar
+/// drains smoothly back to empty while saving completes, and the splash fades
+/// cleanly to black before the backlight turns off.
+pub fn shutdown_frame_image(
+    ui: &[Quad],
+    frame: usize,
+    plan: ShutdownPlan,
+    light_bg: bool,
+) -> Vec<Quad> {
+    let frame = frame.min(plan.frames - 1);
+    let track_col = if light_bg { 0xA6BC_D0FF } else { BAR_TRACK };
+    let fill_col = if light_bg { 0x515B_85FF } else { BAR_FILL };
+    let mut c = Canvas::new();
+    let draw_custom_bar = |c: &mut Canvas, fill: f32, opacity: f32| {
+        let fill = fill.clamp(0., 1.);
+        c.rect(BAR_X, BAR_Y, BAR_W, BAR_H, fade(track_col, opacity));
+        let lit = (BAR_W * fill).round();
+        c.rect(BAR_X, BAR_Y, lit, BAR_H, fade(fill_col, opacity));
+        if lit >= 3. && fill < 1. {
+            for (row, (offset, width)) in DOT.into_iter().enumerate() {
+                c.rect(
+                    BAR_X + lit - 3. + offset,
+                    BAR_Y - 2. + row as f32,
+                    width,
+                    1.,
+                    fade(fill_col, opacity),
+                );
+            }
+        }
+    };
+
+    if frame < plan.close_frame {
+        // Reverse of boot_transition_image: reveal goes 0 -> 1 (UI -> splash).
+        let t = (frame + 1) as f32 / plan.close_frame as f32;
+        let x = t.clamp(0., 1.);
+        let cover = x * x * x * (x * (x * 6. - 15.) + 10.);
+        let alpha = (cover.clamp(0., 1.) * 255.).round() as u32;
+        let mut quads = ui.to_vec();
+        if alpha >= 255 {
+            for q in &mut quads {
+                q.focus_target = false;
+            }
+        }
+        if alpha > 0 {
+            quads.push(Quad {
+                tex: reborn_graphics::Tex::Video,
+                ..Quad::rect(0., 0., WIDTH, HEIGHT, 0xFFFF_FF00 | alpha)
+            });
+            draw_custom_bar(&mut c, 1., cover);
+            quads.extend(c.finish());
+        }
+        return quads;
+    }
+
+    let step = frame - plan.close_frame;
+    let remaining_frames = plan.frames.saturating_sub(plan.close_frame).max(1);
+    let fade_frames = 14usize.min(remaining_frames);
+    let drain_frames = remaining_frames.saturating_sub(fade_frames).max(1);
+
+    let mut quads = vec![Quad::rect(0., 0., WIDTH, HEIGHT, color::BLACK)];
+    if step < drain_frames {
+        let t = smooth((step + 1) as f32 / drain_frames as f32);
+        let fill = lerp(1., 0., t);
+        quads.push(Quad {
+            tex: reborn_graphics::Tex::Video,
+            ..Quad::rect(0., 0., WIDTH, HEIGHT, 0xFFFF_FFFF)
+        });
+        draw_custom_bar(&mut c, fill, 1.);
+        quads.extend(c.finish());
+    } else {
+        let fade_step = step - drain_frames;
+        let t = smooth((fade_step + 1) as f32 / fade_frames as f32);
+        let opacity = (1. - t).clamp(0., 1.);
+        let alpha = (opacity * 255.).round() as u32;
+        if alpha > 0 {
+            quads.push(Quad {
+                tex: reborn_graphics::Tex::Video,
+                ..Quad::rect(0., 0., WIDTH, HEIGHT, 0xFFFF_FF00 | alpha)
+            });
+            draw_custom_bar(&mut c, 0., opacity);
+            quads.extend(c.finish());
+        }
+    }
+    quads
+}
+
 /// The final frame before the backlight turns off.
 pub fn black_frame() -> Vec<Quad> {
     vec![Quad::rect(0., 0., WIDTH, HEIGHT, color::BLACK)]

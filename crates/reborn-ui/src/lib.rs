@@ -83,10 +83,9 @@ use std::{
 pub use boot::{
     black_frame, boot_failure_screen, boot_label_frame, boot_mark_frame, boot_screen,
     boot_transition, boot_transition_image, closing_label, failure_line_y, shutdown_frame,
-    shutdown_plan, with_overlay, BootPhase, ShutdownPlan, BAR_FILL, BAR_H, BAR_TRACK, BAR_W,
-    BAR_X, BAR_Y, BOOT_FADE_FRAMES, BOOT_FAILURE_LABELS, BOOT_FAILURE_TOKENS, BOOT_FINAL_LABEL,
-    CUSTOM_BOOT_FADE_MS,
-    BOOT_PHASES, FAILURE_LINE_PITCH, LABEL_Y, SAVING_LABEL,
+    shutdown_frame_image, shutdown_plan, with_overlay, BootPhase, ShutdownPlan, BAR_FILL, BAR_H,
+    BAR_TRACK, BAR_W, BAR_X, BAR_Y, BOOT_FADE_FRAMES, BOOT_FAILURE_LABELS, BOOT_FAILURE_TOKENS,
+    BOOT_FINAL_LABEL, BOOT_PHASES, CUSTOM_BOOT_FADE_MS, FAILURE_LINE_PITCH, LABEL_Y, SAVING_LABEL,
 };
 pub use components::art_key;
 pub use reborn_core::Effect;
