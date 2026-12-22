@@ -7299,7 +7299,7 @@ fn the_error_report_question_records_no_as_well_as_yes() {
         let rows = ui.modal_rows_public(&m, &[]);
         let labels: Vec<_> = rows.iter().map(|r| r.label.as_str()).collect();
         assert_eq!(labels, ["No Thanks", "Send Reports"]);
-        assert!(ui.modal_copy(&m).0.contains("Help Improve Y2Linux"));
+        assert!(ui.modal_copy(&m).0.contains("Help Improve Y2Allen"));
         for _ in 0..step {
             ui.model_action(&mut m, Action::WheelClockwise(1));
         }

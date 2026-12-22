@@ -974,7 +974,7 @@ fn confirm_copy(action: ConfirmAction) -> (&'static str, &'static str) {
              Scan the sign-in QR code again to rejoin your tailnet.",
         ),
         ConfirmAction::ReportsQuestion => (
-            "Help Improve Y2Linux?",
+            "Help Improve Y2Allen?",
             "If something goes wrong, the player can send a report over Wi-Fi: logs and technical details, never your music, names or accounts. Change it in About & Updates.",
         ),
         ConfirmAction::KeepButtons => (

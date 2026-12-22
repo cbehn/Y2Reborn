@@ -466,7 +466,7 @@ const HELP: &[Help] = &[
     // ------------------------------------------------------------------ System
     help(
         "software_update",
-        "Look for a new version of Y2Linux and install it over Wi-Fi.",
+        "Look for a new version of Y2Allen and install it over Wi-Fi.",
         "",
     ),
     help(

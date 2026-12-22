@@ -215,17 +215,14 @@ fn wrapped_note(note: &str) -> Vec<String> {
     lines
 }
 
-/// Draw the `Screen::Unlocked` archive menu.
+/// Draw the `Screen::Unlocked` archive menu using the active system theme.
 pub(crate) fn draw_unlocked(
     c: &mut Canvas,
     ui: &Ui,
     m: &AppModel,
     interactive: bool,
 ) {
-    c.rect(0., 0., WIDTH, HEIGHT, NIGHT_TOP);
-    // Subtle GTA VI horizon glow behind header.
-    c.glow(380., 36., 180., 70., alpha(VICE_PINK, 0x30));
-    c.glow(100., 340., 160., 60., alpha(VICE_CYAN, 0x24));
+    c.rect(0., 0., WIDTH, HEIGHT, color::BG);
     components::status_bar(c, ui, m, &screen_title(m), true);
 
     let rows = ui.unlocked_rows(m);
@@ -248,30 +245,22 @@ pub(crate) fn draw_unlocked(
     for (i, row) in rows.iter().enumerate().skip(first).take(UNLOCKED_ROWS) {
         let y = 44. + (i - first) as f32 * UNLOCKED_ROW_H;
         let selected = interactive && i == focus;
-        let accent = drops.get(i).map_or(VICE_PINK, UnlockedDrop::accent_rgba);
         let is_new = drops.get(i).is_some_and(|d| !d.seen);
         if selected {
-            c.rrect(12., y + 2., WIDTH - 28., UNLOCKED_ROW_H - 6., 10., alpha(accent, 0x2B));
-            c.rrect_outline(
-                12.,
-                y + 2.,
-                WIDTH - 28.,
-                UNLOCKED_ROW_H - 6.,
-                10.,
-                1.5,
-                alpha(accent, 0xCC),
-            );
-            c.mark_focus(c.draw.len().saturating_sub(2));
+            components::focus_row(c, 12., y + 2., WIDTH - 28., UNLOCKED_ROW_H - 6.);
+        } else if i > first && !(interactive && i - 1 == focus) {
+            c.rect(22., y + 1., WIDTH - 44., 1., color::RULE);
         }
         // Vertical chapter stripe.
-        c.rrect(22., y + 12., 4., UNLOCKED_ROW_H - 26., 2., accent);
+        c.rrect(22., y + 12., 4., UNLOCKED_ROW_H - 26., 2., color::ACCENT);
         let title_w = if is_new { 352. } else { 404. };
+        let title_face = if selected { Face::S15 } else { Face::R15 };
         c.text_mid(
             36.,
             y + 21.,
             title_w,
-            &text::fit(Face::S15, &row.label, title_w),
-            Face::S15,
+            &text::fit(title_face, &row.label, title_w),
+            title_face,
             color::TEXT,
         );
         if !row.secondary.is_empty() {
@@ -285,8 +274,14 @@ pub(crate) fn draw_unlocked(
             );
         }
         if is_new {
-            c.rrect(404., y + 17., 42., 20., 6., accent);
-            c.text_center(425., y + 27. + Face::S10.mid_offset(), "NEW", Face::S10, 0x1008_1CFF);
+            c.rrect(404., y + 17., 42., 20., 6., color::ACCENT);
+            c.text_center(
+                425.,
+                y + 27. + Face::S10.mid_offset(),
+                "NEW",
+                Face::S10,
+                color::ON_ACCENT,
+            );
         }
     }
     components::scroll_rail(
@@ -296,7 +291,7 @@ pub(crate) fn draw_unlocked(
         first,
         rows.len(),
         UNLOCKED_ROWS,
-        VICE_PINK,
+        color::ACCENT,
     );
     c.text_center(
         240.,

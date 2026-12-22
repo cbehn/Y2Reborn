@@ -412,14 +412,36 @@ fn root(c: &mut Canvas, ui: &Ui, page: &Page, focus: usize, interactive: bool) {
         let (tint, icon) = tile(&row.key);
         c.rrect(24., mid - 13., 26., 26., 7., tint);
         if row.key == "homelab" {
-            // Crisp laboratory beaker glyph on the blue Home Lab tile.
+            // Crisp conical (Erlenmeyer) flask glyph on the blue Home Lab tile.
             let fg = color::TEXT;
-            c.rrect(31., mid - 7., 12., 2., 1., fg);
-            c.rect(32., mid - 5., 2., 10., fg);
-            c.rect(40., mid - 5., 2., 10., fg);
-            c.rrect(32., mid + 1., 10., 6., 2., fg);
-            c.disc(35.5, mid - 1.5, 1.1, fg);
-            c.disc(38.0, mid - 3.5, 0.9, fg);
+            let cx = 37.;
+            // Rim / lip
+            c.rrect(cx - 3.6, mid - 7.5, 7.2, 1.8, 0.9, fg);
+            // Neck walls
+            c.rect(cx - 2.4, mid - 6.0, 1.5, 4.2, fg);
+            c.rect(cx + 0.9, mid - 6.0, 1.5, 4.2, fg);
+            // Conical body walls expanding smoothly from neck to flat base
+            let top_y = mid - 2.0;
+            let body_h = 8.0;
+            let steps = 16;
+            let sh = body_h / steps as f32;
+            for s in 0..steps {
+                let t = (s as f32 + 0.5) / steps as f32;
+                let y_s = top_y + s as f32 * sh;
+                let hw = 2.4 + t * 4.8;
+                if y_s >= mid + 2.0 {
+                    // Liquid fill in the lower cone
+                    c.rect(cx - hw, y_s, hw * 2., sh + 0.3, fg);
+                } else {
+                    // Angled side walls in the upper cone
+                    c.rect(cx - hw, y_s, 1.55, sh + 0.3, fg);
+                    c.rect(cx + hw - 1.55, y_s, 1.55, sh + 0.3, fg);
+                }
+            }
+            // Rounded flat base
+            c.rrect(cx - 7.3, mid + 5.2, 14.6, 2.2, 1.1, fg);
+            // Small rising bubble above the liquid line
+            c.disc(cx - 0.6, mid + 0.2, 0.95, fg);
         } else {
             c.icon(icon, 37., mid, 16., color::TEXT);
         }

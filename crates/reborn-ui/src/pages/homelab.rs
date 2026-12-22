@@ -135,14 +135,13 @@ fn hub_page(m: &AppModel) -> Page {
         hl.status.wifi_state.clone()
     };
     Page::rows(vec![
-        row("Home Lab Status", "homelab_status", status_val).with_kind(RowKind::Chevron),
-        row("Navidrome Sync", "homelab_navidrome", navidrome_summary(m))
-            .with_kind(RowKind::Chevron),
-        row("Tailscale", "homelab_tailscale", tailscale_summary(m)).with_kind(RowKind::Chevron),
+        row("Status", "homelab_status", status_val).with_kind(RowKind::Chevron),
+        row("Setup", "homelab_setup", "QR Code").with_kind(RowKind::Chevron),
         row("SSH", "homelab_ssh", ssh_summary(m)).with_kind(RowKind::Chevron),
-        row("Travel / Offline Mode", "homelab_travel", "")
+        row("Navidrome", "homelab_navidrome", navidrome_summary(m)).with_kind(RowKind::Chevron),
+        row("Tailscale", "homelab_tailscale", tailscale_summary(m)).with_kind(RowKind::Chevron),
+        row("Offline Mode", "homelab_travel", "")
             .with_kind(RowKind::Toggle(hl.status.travel_mode)),
-        row("Home Lab Setup", "homelab_setup", "QR Code").with_kind(RowKind::Chevron),
     ])
 }
 

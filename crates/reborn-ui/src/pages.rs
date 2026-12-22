@@ -340,8 +340,8 @@ fn page_of(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
                     .info
                     .release_version
                     .as_deref()
-                    .map(|v| format!("Y2Linux {}", reborn_core::display_release(v)))
-                    .unwrap_or_else(|| "Y2Linux".into()),
+                    .map(|v| format!("Y2Allen {}", reborn_core::display_release(v)))
+                    .unwrap_or_else(|| "Y2Allen".into()),
             )
             .fact("Device", "Innioasis Y2")
             .with_rows(about_rows()),
@@ -420,9 +420,7 @@ fn settings(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
     };
     let songs = ui.library_counts(m, tracks)[2];
     let update = match update_summary(m) {
-        summary if summary.is_empty() || summary == "Up to date" => {
-            short_version(reborn_core::VERSION)
-        }
+        summary if summary.is_empty() || summary == "Up to date" => system_version(m),
         summary => summary,
     };
     Page::rows(vec![
@@ -442,9 +440,9 @@ fn settings(ui: &Ui, m: &AppModel, tracks: &[Track]) -> Page {
             crate::components::count(songs, "song", "songs"),
         )
         .with_kind(RowKind::Chevron),
+        row("Home Lab", "homelab", homelab::summary(m)).with_kind(RowKind::Chevron),
         row("Battery", "battery", battery_summary(m)).with_kind(RowKind::Chevron),
         row("System", "update", update).with_kind(RowKind::Chevron),
-        row("Home Lab", "homelab", homelab::summary(m)).with_kind(RowKind::Chevron),
     ])
 }
 
@@ -981,7 +979,7 @@ fn bluetooth(ui: &Ui, m: &AppModel) -> Page {
             reborn_core::RadioScan::Starting | reborn_core::RadioScan::Scanning => Some(format!(
                 "Searching… Put your headphones in pairing mode. A car can find this player \
                      as “{}” for 2 minutes.",
-                b.name.as_deref().unwrap_or("Y2Linux")
+                b.name.as_deref().unwrap_or("Y2Allen")
             )),
             reborn_core::RadioScan::Complete { found: 0 } => {
                 Some("No devices found. Put your headphones in pairing mode.".into())
@@ -1134,7 +1132,7 @@ fn system(ui: &Ui, m: &AppModel) -> Page {
         ),
         // Software Update is System's sub-page (9.2.10); "update" opens System.
         row("Software Update", "software_update", update_summary(m)),
-        row("About", "about", short_version(reborn_core::VERSION)),
+        row("About", "about", system_version(m)),
         row("Reset & Maintenance", "maintenance", ""),
         row(
             "Diagnostics",
@@ -1478,6 +1476,20 @@ pub fn update_summary(m: &AppModel) -> String {
     }
 }
 
+/// The Y2Allen platform release version when reported (matching the Home header),
+/// falling back to the Reborn crate version.
+fn system_version(m: &AppModel) -> String {
+    m.platform
+        .snapshot
+        .info
+        .release_version
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(short_version)
+        .unwrap_or_else(|| short_version(reborn_core::VERSION))
+}
+
 /// "1.0.0-beta.6.3" reads as "1.0 Beta 6.3", "1.0.0" as "1.0", and a
 /// development build "1.0.0-platform-v1-power-final-candidate.35" as "1.0.0 (35)".
 pub fn short_version(version: &str) -> String {
@@ -1556,7 +1568,7 @@ fn system_menu(ui: &Ui, m: &AppModel) -> Page {
     }
     rows.push(row("Reset & Maintenance", "maintenance", "").with_kind(RowKind::Chevron));
     rows.push(
-        row("About", "about", short_version(reborn_core::VERSION)).with_kind(RowKind::Chevron),
+        row("About", "about", system_version(m)).with_kind(RowKind::Chevron),
     );
     Page::rows(rows)
 }
