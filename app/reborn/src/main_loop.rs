@@ -770,13 +770,14 @@ impl Watchdog {
     }
 }
 
-/// The display, its last UI frame, the closing label and the transition plan, kept open while the
-/// process ends.
+/// The display, its last UI frame, the closing label, the transition plan and whether a custom
+/// boot splash uses a light background, kept open while the process ends.
 type Farewell = (
     Renderer,
     Vec<reborn_graphics::Quad>,
     &'static str,
     reborn_ui::ShutdownPlan,
+    Option<bool>,
 );
 
 /// Platform shutdown contract: present the transition, save state, close audio and the database, end
