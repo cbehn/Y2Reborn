@@ -123,7 +123,7 @@
     "y": 0,
     "w": 340,
     "h": 29,
-    "text": "reborn:~/{screen} $",
+    "text": "y2allen:~/{screen} $",
     "font": "bartitle",
     "color": "bar_text",
     "if": "!has_clock"
@@ -134,7 +134,7 @@
     "y": 0,
     "w": 258,
     "h": 29,
-    "text": "reborn:~/{screen} $",
+    "text": "y2allen:~/{screen} $",
     "font": "bartitle",
     "color": "bar_text",
     "if": "has_clock"
@@ -1317,7 +1317,7 @@
     "y": 0,
     "w": 360,
     "h": 29,
-    "text": "reborn:~/now_playing $",
+    "text": "y2allen:~/now_playing $",
     "font": "bartitle",
     "color": "bar_text"
    },
@@ -1547,7 +1547,7 @@
     "y": 0,
     "w": 360,
     "h": 29,
-    "text": "reborn:~ $",
+    "text": "y2allen:~ $",
     "font": "bartitle",
     "color": "bar_text"
    },
@@ -1588,7 +1588,7 @@
     "y": 0,
     "w": 360,
     "h": 29,
-    "text": "reborn:~/{sheet_title} $",
+    "text": "y2allen:~/{sheet_title} $",
     "font": "bartitle",
     "color": "bar_text",
     "if": "!has_clock"
@@ -1599,7 +1599,7 @@
     "y": 0,
     "w": 280,
     "h": 29,
-    "text": "reborn:~/{sheet_title} $",
+    "text": "y2allen:~/{sheet_title} $",
     "font": "bartitle",
     "color": "bar_text",
     "if": "has_clock"
@@ -1629,7 +1629,7 @@
     "y": 0,
     "w": 340,
     "h": 29,
-    "text": "reborn:~/{screen} · {position} $",
+    "text": "y2allen:~/{screen} · {position} $",
     "font": "bartitle",
     "color": "bar_text",
     "if": "!has_clock"
@@ -1640,7 +1640,7 @@
     "y": 0,
     "w": 258,
     "h": 29,
-    "text": "reborn:~/{screen} · {position} $",
+    "text": "y2allen:~/{screen} · {position} $",
     "font": "bartitle",
     "color": "bar_text",
     "if": "has_clock"
