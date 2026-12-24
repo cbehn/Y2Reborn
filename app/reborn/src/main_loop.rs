@@ -32,7 +32,7 @@ fn load_boot_splash_rgba(root: &Path, paint_full_bar: bool) -> Option<(u32, u32,
         let ox = (w - 480) / 2;
         let oy = (h - 360) / 2;
         let bx = ox + reborn_ui::BAR_X as u32;
-        let by = oy + reborn_ui::BAR_Y as u32;
+        let by = oy + reborn_ui::CUSTOM_BAR_Y as u32;
         let bw = reborn_ui::BAR_W as u32;
         let bh = reborn_ui::BAR_H as u32;
         let mut lum_sum: u64 = 0;

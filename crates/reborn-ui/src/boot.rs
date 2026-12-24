@@ -97,6 +97,8 @@ pub const MARK_TRACKING: f32 = 3.;
 pub const BAR_W: f32 = 124.;
 pub const BAR_X: f32 = 178.;
 pub const BAR_Y: f32 = 204.;
+/// Vertical position of the loading bar over custom / default image splashes.
+pub const CUSTOM_BAR_Y: f32 = 224.;
 pub const BAR_H: f32 = 2.;
 /// Centre line of the status text, and the failure headline.
 pub const LABEL_Y: f32 = 230.;
@@ -509,14 +511,14 @@ pub fn shutdown_frame_image(
     let mut c = Canvas::new();
     let draw_custom_bar = |c: &mut Canvas, fill: f32, opacity: f32| {
         let fill = fill.clamp(0., 1.);
-        c.rect(BAR_X, BAR_Y, BAR_W, BAR_H, fade(track_col, opacity));
+        c.rect(BAR_X, CUSTOM_BAR_Y, BAR_W, BAR_H, fade(track_col, opacity));
         let lit = (BAR_W * fill).round();
-        c.rect(BAR_X, BAR_Y, lit, BAR_H, fade(fill_col, opacity));
+        c.rect(BAR_X, CUSTOM_BAR_Y, lit, BAR_H, fade(fill_col, opacity));
         if lit >= 3. && fill < 1. {
             for (row, (offset, width)) in DOT.into_iter().enumerate() {
                 c.rect(
                     BAR_X + lit - 3. + offset,
-                    BAR_Y - 2. + row as f32,
+                    CUSTOM_BAR_Y - 2. + row as f32,
                     width,
                     1.,
                     fade(fill_col, opacity),
