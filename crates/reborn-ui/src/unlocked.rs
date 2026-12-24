@@ -427,22 +427,14 @@ pub(crate) fn draw_reveal(
         c.text_center(chip_x + w / 2., chip_y + 10.5 + Face::R11.mid_offset(), &label, Face::R11, color::TEXT);
     }
 
-    // 4. Personal liner note (scrollable with Prev/Next).
-    let note_top = (chip_y + 34.).max(166.);
+    // 4. Personal liner note (scrollable with Prev/Next; hidden when empty).
     let note_lines = wrapped_note(&drop.liner_note);
-    let max_scroll = note_lines.len().saturating_sub(NOTE_MAX_LINES);
-    let scroll = ui.unlocked.scroll_clamped(max_scroll);
-    c.rrect(24., note_top - 6., 432., 102., 10., alpha(0x0804_12FF, 0x88));
-    c.rrect_outline(24., note_top - 6., 432., 102., 10., 1., alpha(color::TEXT, 0x22));
-    if note_lines.is_empty() {
-        c.text_center(
-            240.,
-            note_top + 44.,
-            "Press Select to continue.",
-            Face::R13,
-            color::MUTED,
-        );
-    } else {
+    if !note_lines.is_empty() {
+        let note_top = (chip_y + 34.).max(166.);
+        let max_scroll = note_lines.len().saturating_sub(NOTE_MAX_LINES);
+        let scroll = ui.unlocked.scroll_clamped(max_scroll);
+        c.rrect(24., note_top - 6., 432., 102., 10., alpha(0x0804_12FF, 0x88));
+        c.rrect_outline(24., note_top - 6., 432., 102., 10., 1., alpha(color::TEXT, 0x22));
         for (i, line) in note_lines.iter().skip(scroll).take(NOTE_MAX_LINES).enumerate() {
             c.text(
                 36.,
@@ -698,5 +690,27 @@ mod tests {
         ui.open_drop_reveal(&mut m, "ch01", false);
         let reveal_quads = ui.draw(&m, &[], false);
         assert!(reveal_quads.iter().any(|q| q.color == NIGHT_TOP));
+    }
+
+    #[test]
+    fn reveal_hides_liner_note_box_when_note_is_empty() {
+        let mut ui = Ui::default();
+        let mut m = AppModel::default();
+        let mut with_note = sample_drop("with_note", false, true, false);
+        with_note.liner_note = "A short note.".into();
+        let mut empty_note = sample_drop("empty_note", false, true, false);
+        empty_note.liner_note = "   \n  ".into();
+        m.platform.homelab.gifts.drops.push(with_note);
+        m.platform.homelab.gifts.drops.push(empty_note);
+
+        let panel_color = alpha(0x0804_12FF, 0x88);
+
+        ui.open_drop_reveal(&mut m, "with_note", false);
+        let q_with = ui.draw(&m, &[], false);
+        assert!(q_with.iter().any(|q| q.color == panel_color));
+
+        ui.open_drop_reveal(&mut m, "empty_note", false);
+        let q_empty = ui.draw(&m, &[], false);
+        assert!(!q_empty.iter().any(|q| q.color == panel_color));
     }
 }
