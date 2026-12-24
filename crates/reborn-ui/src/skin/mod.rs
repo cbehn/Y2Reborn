@@ -738,6 +738,7 @@ pub const LAYOUTS: &[&str] = &[
     "search",
     "playlists",
     "playlist",
+    "unlocked",
     "radio",
     "radio_stations",
     "radio_categories",

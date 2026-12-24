@@ -640,4 +640,63 @@ mod tests {
         let first = crate::boot_transition_image(quads, 1.0);
         assert_eq!(crate::focus_target_count(&first), 0);
     }
+
+    #[test]
+    fn unlocked_menu_follows_active_skin_while_reveal_stays_custom() {
+        struct NoFiles;
+        impl crate::skin::Files for NoFiles {
+            fn read(&self, _: &str, _: u64) -> Result<Vec<u8>, String> {
+                Err("unused".into())
+            }
+            fn picture(&self, _: &str, _: u32, _: u32) -> Result<(u32, u32, Vec<u8>), String> {
+                Err("unused".into())
+            }
+        }
+
+        let list_manifest = r##"{
+            "format": 1,
+            "name": "Test Day",
+            "palette": { "bg": "#FCE8D8", "text": "#291A42", "muted": "#593D7A", "accent": "#D64284" },
+            "screens": {
+                "list": [
+                    { "type": "rect", "x": 0, "y": 0, "w": 480, "h": 360, "color": "bg" }
+                ]
+            }
+        }"##;
+        let palette_only_manifest = r##"{
+            "format": 1,
+            "name": "Test Palette Only",
+            "palette": { "bg": "#FCE8D8", "text": "#291A42", "muted": "#593D7A", "accent": "#D64284" }
+        }"##;
+
+        let list_skin = std::rc::Rc::new(
+            crate::skin::compile("test-day", list_manifest, &NoFiles).expect("compile list skin"),
+        );
+        let pal_skin = std::rc::Rc::new(
+            crate::skin::compile("test-pal", palette_only_manifest, &NoFiles)
+                .expect("compile palette skin"),
+        );
+
+        let mut ui = Ui::default();
+        let mut m = AppModel::default();
+        m.platform.homelab.gifts.drops.push(sample_drop("ch01", false, true, true));
+
+        // Skin with `list` layout: Screen::Unlocked uses skin's bg (#FCE8D8).
+        ui.skin = Some(list_skin);
+        m.screen = Screen::Unlocked;
+        let quads = ui.draw(&m, &[], false);
+        assert!(quads.iter().any(|q| q.color == 0xFCE8_D8FF));
+        assert!(!quads.iter().any(|q| q.color == color::BG));
+
+        // Palette-only skin: Screen::Unlocked still remaps bg to skin's palette.
+        ui.skin = Some(pal_skin);
+        let pal_quads = ui.draw(&m, &[], false);
+        assert!(pal_quads.iter().any(|q| q.color == 0xFCE8_D8FF));
+        assert!(!pal_quads.iter().any(|q| q.color == color::BG));
+
+        // Screen::DropReveal keeps its custom NIGHT_TOP backdrop.
+        ui.open_drop_reveal(&mut m, "ch01", false);
+        let reveal_quads = ui.draw(&m, &[], false);
+        assert!(reveal_quads.iter().any(|q| q.color == NIGHT_TOP));
+    }
 }

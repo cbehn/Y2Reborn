@@ -234,6 +234,8 @@ impl Runtime {
                 None,
                 json!({"error": e.to_string()}),
             );
+        } else if self.platform.is_some() && self.model.platform.busy.is_none() {
+            let _ = self.on_platform(reborn_core::PlatformTask::HomeLabGiftsCheck);
         }
         self.queue_navidrome_scrobble(&track);
     }

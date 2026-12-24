@@ -147,7 +147,8 @@ fn layout_keys(m: &AppModel, page: Option<&Page>, empty: bool) -> &'static [&'st
         };
     }
     match m.screen {
-        Screen::Lyrics | Screen::WhatsNew | Screen::Unlocked | Screen::DropReveal => &[],
+        Screen::Lyrics | Screen::WhatsNew | Screen::DropReveal => &[],
+        Screen::Unlocked => &["unlocked", "list"],
         Screen::NowPlaying if m.current().is_some() => &["now_playing"],
         Screen::Home => &["home", "list"],
         // Customize > Cover Flow: albums and audiobooks alike (8.36).
@@ -275,7 +276,7 @@ pub(crate) fn skin_layout<'s>(
             ))
         || crate::buttons_page::face(m).is_some()
         || film_playing(m)
-        || matches!(m.screen, Screen::Unlocked | Screen::DropReveal)
+        || m.screen == Screen::DropReveal
     {
         return None;
     }
@@ -347,7 +348,7 @@ fn skinned(ui: &Ui, skin: &Skin, m: &AppModel, tracks: &[Track], has_art: bool) 
         }
         None => {
             native_screen(&mut c, ui, m, tracks, has_art, interactive);
-            if !film_playing(m) && !matches!(m.screen, Screen::Unlocked | Screen::DropReveal) {
+            if !film_playing(m) && m.screen != Screen::DropReveal {
                 skin::remap(&mut c, start, &skin.palette, ui.cover_accent());
             }
         }

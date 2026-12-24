@@ -925,6 +925,13 @@ pub(crate) fn empty(c: &mut Canvas, ui: &Ui, m: &AppModel, interactive: bool) {
 pub(crate) const SCAN_FOR_MUSIC: &str = "Scan for Music";
 
 pub(crate) fn empty_copy(m: &AppModel) -> (&'static str, &'static str, Option<&'static str>) {
+    if m.screen == Screen::Unlocked {
+        return (
+            "Nothing Unlocked Yet",
+            "Revealed chapters and skins appear here.",
+            None,
+        );
+    }
     if m.screen == Screen::Queue {
         return (
             "Nothing Up Next",

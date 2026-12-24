@@ -138,9 +138,13 @@ pub(crate) fn run() -> Result<(), String> {
     reborn_audio::initialize_logging(log.clone());
     log.emit(Level::Info,"startup","starting","Reborn Baseline 01",None,json!({"version":reborn_core::BUILD_LABEL,"ffmpeg":reborn_media::version(),"headless":headless,"process_setup_ms":process_started.elapsed().as_millis()}));
     let session_path = root.join("state/session.json");
+    let mut fresh_session = false;
     let mut model = match AppModel::restore(&session_path) {
         Ok(model) => model,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => AppModel::default(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            fresh_session = true;
+            AppModel::default()
+        }
         Err(error) => {
             // Keep the refused file (a newer Reborn may read it again after the
             // update is installed once more) and every setting this one knows.
@@ -172,6 +176,18 @@ pub(crate) fn run() -> Result<(), String> {
         if let Some(zone) = reborn_platform::homelab::read_system_timezone() {
             if reborn_core::clock::zone(&zone).is_some() {
                 model.settings.time_zone = zone;
+            }
+        }
+    }
+    if fresh_session && model.settings.theme.is_empty() {
+        if let Ok(raw) = fs::read_to_string(root.join("default_skin")) {
+            let skin_id = raw.trim();
+            if !skin_id.is_empty()
+                && !skin_id.starts_with('.')
+                && !skin_id.contains('/')
+                && !skin_id.contains('\\')
+            {
+                model.settings.theme = skin_id.to_owned();
             }
         }
     }
